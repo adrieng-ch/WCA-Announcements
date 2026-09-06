@@ -17,6 +17,11 @@ export function StageDisplay({ roomId }: { roomId: number }) {
     return () => clearInterval(t);
   }, [state?.timezone]);
 
+  // Name the browser tab so an operator running several TV feeds can tell them apart.
+  useEffect(() => {
+    if (room?.room_name) document.title = `${room.room_name} — ${state?.competition_id ?? "WCA"}`;
+  }, [room?.room_name, state?.competition_id]);
+
   const chip = "rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1 text-[0.82em] text-neutral-300 whitespace-nowrap";
 
   let now: React.ReactNode = "—";
@@ -64,7 +69,12 @@ export function StageDisplay({ roomId }: { roomId: number }) {
   }
 
   return (
-    <div className="grid h-screen grid-rows-[auto_1fr_auto] overflow-hidden bg-neutral-950 text-neutral-50">
+    <div className="relative grid h-screen grid-rows-[auto_1fr_auto] overflow-hidden bg-neutral-950 text-neutral-50">
+      {status === "reconnecting" && (
+        <div className="absolute inset-x-0 top-0 z-20 bg-amber-500 py-1 text-center text-[0.78em] font-semibold text-neutral-950">
+          Reconnecting to the live feed — this board may be out of date
+        </div>
+      )}
       <header className="flex items-center justify-between border-b border-neutral-800 px-[4vw] py-[2.4vh]">
         <span className="text-[1.5em] font-bold tracking-tight">{room?.room_name ?? "—"}</span>
         <span className="flex items-center gap-2 text-[1.1em] tabular-nums text-neutral-400">
@@ -140,6 +150,10 @@ function Assignments({ a }: { a: AssignmentData | null }) {
   const { competitors, scramblers, runners } = a;
   if (competitors.length + scramblers.length + runners.length === 0) return null;
 
+  const CAP = 24; // keep the list from crowding out "Coming up" on a fixed screen
+  const shownCompetitors = competitors.slice(0, CAP);
+  const extra = competitors.length - shownCompetitors.length;
+
   const crew = (label: string, people: { name: string }[]) =>
     people.length === 0 ? null : (
       <span>
@@ -156,12 +170,13 @@ function Assignments({ a }: { a: AssignmentData | null }) {
             Competitors <span className="ml-1 text-neutral-600">({competitors.length})</span>
           </div>
           <div className="flex flex-wrap gap-x-6 gap-y-1.5 text-[clamp(15px,1.7vw,24px)] tabular-nums">
-            {competitors.map((c) => (
+            {shownCompetitors.map((c) => (
               <span key={c.name} className="whitespace-nowrap">
                 {c.station != null && <span className="mr-1.5 text-neutral-500">{c.station}</span>}
                 {c.name}
               </span>
             ))}
+            {extra > 0 && <span className="text-neutral-500">+{extra} more</span>}
           </div>
         </>
       )}

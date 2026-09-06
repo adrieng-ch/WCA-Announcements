@@ -25,6 +25,13 @@ export function StageList() {
         {rooms.map((r) => {
           const live = r.current && r.current.actual_start;
           const total = r.counts.done + r.counts.pending + (r.current ? 1 : 0);
+          const nowLabel = r.current
+            ? r.current.group_label
+              ? r.current.round_name
+              : r.current.name
+            : r.counts.pending === 0 && r.counts.done > 0
+              ? "finished for the day"
+              : "not started";
           return (
             <Link
               key={r.room_id}
@@ -35,7 +42,7 @@ export function StageList() {
                 <strong className="font-semibold">{r.room_name}</strong>
                 <br />
                 <span className={`text-xs ${live ? "text-emerald-600 dark:text-emerald-400" : "text-neutral-500"}`}>
-                  now: {r.current ? r.current.name : "not started"}
+                  now: {nowLabel}
                 </span>
               </span>
               <span className="tabular-nums text-xs text-neutral-500">

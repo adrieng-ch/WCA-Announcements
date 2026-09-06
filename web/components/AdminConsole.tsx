@@ -424,6 +424,13 @@ export function AdminConsole() {
         </div>
       )}
 
+      {(state?.rooms?.length ?? 0) > 1 && (
+        <p className="hidden px-5 pt-3 text-[11.5px] text-neutral-400 sm:block">
+          Tip: press <kbd className="rounded border border-neutral-300 px-1 dark:border-neutral-600">1</kbd>–
+          <kbd className="rounded border border-neutral-300 px-1 dark:border-neutral-600">9</kbd> to jump to a stage, then Enter to advance.
+        </p>
+      )}
+
       <main className="grid grid-cols-1 gap-4 p-5 sm:[grid-template-columns:repeat(auto-fill,minmax(320px,1fr))]">
         {(state?.rooms ?? []).length === 0 && (
           <div className="rounded-xl border border-neutral-300 bg-white p-4 text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
