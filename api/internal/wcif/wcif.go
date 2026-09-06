@@ -88,6 +88,9 @@ type Ingested struct {
 	CompetitionID string
 	Timezone      string // IANA
 	Rooms         []RoomSchedule
+	// WCA user ids of the competition's delegates / trainee-delegates (NOT
+	// organizers), from persons[].roles. Gates the operator controls.
+	OperatorWCAUserIDs []int64
 }
 
 // ---- raw WCIF JSON ----
@@ -102,7 +105,11 @@ type rawActivity struct {
 }
 
 type rawWCIF struct {
-	ID       string `json:"id"`
+	ID      string `json:"id"`
+	Persons []struct {
+		WcaUserID int64    `json:"wcaUserId"`
+		Roles     []string `json:"roles"`
+	} `json:"persons"`
 	Schedule struct {
 		Venues []struct {
 			Timezone string `json:"timezone"`
@@ -113,6 +120,16 @@ type rawWCIF struct {
 			} `json:"rooms"`
 		} `json:"venues"`
 	} `json:"schedule"`
+}
+
+// isOperatorRole reports whether a WCIF person role is allowed to run the
+// announcement system. Delegates only -- organizers are deliberately excluded.
+func isOperatorRole(role string) bool {
+	switch role {
+	case "delegate", "trainee-delegate":
+		return true
+	}
+	return false
 }
 
 func parseTime(s string) (time.Time, error) {
@@ -188,6 +205,21 @@ func Load(r io.Reader) (*Ingested, error) {
 	}
 
 	ing := &Ingested{CompetitionID: w.ID, Timezone: venue.Timezone}
+
+	seenOp := map[int64]bool{}
+	for _, p := range w.Persons {
+		if p.WcaUserID == 0 || seenOp[p.WcaUserID] {
+			continue
+		}
+		for _, role := range p.Roles {
+			if isOperatorRole(role) {
+				seenOp[p.WcaUserID] = true
+				ing.OperatorWCAUserIDs = append(ing.OperatorWCAUserIDs, p.WcaUserID)
+				break
+			}
+		}
+	}
+
 	for _, room := range venue.Rooms {
 		rs := RoomSchedule{RoomID: room.ID, RoomName: room.Name}
 		for _, ra := range room.Activities {

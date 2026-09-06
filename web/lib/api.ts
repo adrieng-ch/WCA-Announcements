@@ -31,33 +31,48 @@ export async function managedCompetitions(): Promise<{ competitions: Competition
   return { competitions: body.competitions ?? [] };
 }
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 export async function roomAction(
   roomId: number,
   action: "advance" | "finish" | "revert",
+  expectedCurrentId: number,
 ): Promise<Record<string, unknown>> {
   const res = await fetch(`/api/rooms/${roomId}/${action}`, {
     method: "POST",
     credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ expected_current_id: expectedCurrentId }),
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((body as { error?: string }).error ?? `HTTP ${res.status}`);
+  if (!res.ok) throw new ApiError((body as { error?: string }).error ?? `HTTP ${res.status}`, res.status);
   return body as Record<string, unknown>;
 }
 
-export async function setupCompetition(competitionId: string): Promise<{
+export async function setupCompetition(
+  competitionId: string,
+  force = false,
+): Promise<{
   ok: boolean;
   competition_id: string;
   rooms: string[];
   schedule_errors: unknown[] | null;
   error?: string;
 }> {
-  const res = await fetch("/api/setup", {
+  const res = await fetch(`/api/setup${force ? "?force=true" : ""}`, {
     method: "POST",
     credentials: "same-origin",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ competition_id: competitionId }),
   });
   const body = await res.json();
-  if (!res.ok || !body.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+  if (!res.ok || !body.ok) throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status);
   return body;
 }

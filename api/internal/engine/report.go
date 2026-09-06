@@ -15,29 +15,34 @@ import (
 // ---- report DTOs ----
 
 type ReportActivity struct {
-	Room                string   `json:"room"`
-	ActivityCode        string   `json:"activity_code"`
-	Name                string   `json:"name"`
-	RoundCode           *string  `json:"round_code"`
-	GroupNumber         *int32   `json:"group_number"`
-	RoundName           string   `json:"round_name"`
-	IsRound             bool     `json:"is_round"`
-	Status              string   `json:"status"`
-	Ran                 bool     `json:"ran"`
-	StillRunning        bool     `json:"still_running"`
-	ScheduledStartUTC   string   `json:"scheduled_start_utc"`
-	ScheduledEndUTC     string   `json:"scheduled_end_utc"`
-	ActualStartUTC      *string  `json:"actual_start_utc"`
-	ActualEndUTC        *string  `json:"actual_end_utc"`
-	ScheduledStartLocal string   `json:"scheduled_start_local"`
-	ActualStartLocal    *string  `json:"actual_start_local"`
-	ScheduledEndLocal   string   `json:"scheduled_end_local"`
-	ActualEndLocal      *string  `json:"actual_end_local"`
-	StartDeltaMin       *float64 `json:"start_delta_min"`
-	EndDeltaMin         *float64 `json:"end_delta_min"`
-	PlannedDurationMin  *float64 `json:"planned_duration_min"`
-	ActualDurationMin   *float64 `json:"actual_duration_min"`
-	DurationDeltaMin    *float64 `json:"duration_delta_min"`
+	Room                string  `json:"room"`
+	ActivityCode        string  `json:"activity_code"`
+	Name                string  `json:"name"`
+	RoundCode           *string `json:"round_code"`
+	GroupNumber         *int32  `json:"group_number"`
+	RoundName           string  `json:"round_name"`
+	IsRound             bool    `json:"is_round"`
+	Status              string  `json:"status"`
+	Ran                 bool    `json:"ran"`
+	StillRunning        bool    `json:"still_running"`
+	ScheduledStartUTC   string  `json:"scheduled_start_utc"`
+	ScheduledEndUTC     string  `json:"scheduled_end_utc"`
+	ActualStartUTC      *string `json:"actual_start_utc"`
+	ActualEndUTC        *string `json:"actual_end_utc"`
+	ScheduledStartLocal string  `json:"scheduled_start_local"`
+	ActualStartLocal    *string `json:"actual_start_local"`
+	ScheduledEndLocal   string  `json:"scheduled_end_local"`
+	ActualEndLocal      *string `json:"actual_end_local"`
+	// Competition day (1-based) + wall-clock, for a compact "Day 2 · 09:15".
+	DayNumber          int      `json:"day_number"`
+	ScheduledStartHM   string   `json:"scheduled_start_hm"`
+	ActualStartDay     int      `json:"actual_start_day"`
+	ActualStartHM      *string  `json:"actual_start_hm"`
+	StartDeltaMin      *float64 `json:"start_delta_min"`
+	EndDeltaMin        *float64 `json:"end_delta_min"`
+	PlannedDurationMin *float64 `json:"planned_duration_min"`
+	ActualDurationMin  *float64 `json:"actual_duration_min"`
+	DurationDeltaMin   *float64 `json:"duration_delta_min"`
 }
 
 type Stats struct {
@@ -83,6 +88,8 @@ type LogEntryDTO struct {
 	Action          string `json:"action"`
 	OccurredAtUTC   string `json:"occurred_at_utc"`
 	OccurredAtLocal string `json:"occurred_at_local"`
+	OccurredAtDay   int    `json:"occurred_at_day"`
+	OccurredAtHM    string `json:"occurred_at_hm"`
 }
 
 type Report struct {
@@ -114,6 +121,33 @@ func fmtLocal(t *time.Time, loc *time.Location) *string {
 	}
 	s := t.In(loc).Format("Mon 2006-01-02 15:04")
 	return &s
+}
+
+func hm(t *time.Time, loc *time.Location) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.In(loc).Format("15:04")
+	return &s
+}
+
+// dayIndexer maps a timestamp to the 1-based competition day (0 if it falls
+// outside the scheduled days).
+func dayIndexer(rows []store.Activity, loc *time.Location) func(time.Time) int {
+	seen := map[string]bool{}
+	for _, a := range rows {
+		seen[a.ScheduledStart.In(loc).Format("2006-01-02")] = true
+	}
+	days := make([]string, 0, len(seen))
+	for d := range seen {
+		days = append(days, d)
+	}
+	sort.Strings(days)
+	idx := make(map[string]int, len(days))
+	for i, d := range days {
+		idx[d] = i + 1
+	}
+	return func(t time.Time) int { return idx[t.In(loc).Format("2006-01-02")] }
 }
 
 func statsOf(vals []*float64) *Stats {
@@ -162,6 +196,7 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 	if err != nil {
 		return nil, err
 	}
+	dayOf := dayIndexer(rows, loc)
 	acts := make([]ReportActivity, 0, len(rows))
 	for i := range rows {
 		a := rows[i]
@@ -181,6 +216,10 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 			v := round1(*actualDur - *plannedDur)
 			durDelta = &v
 		}
+		actualDay := 0
+		if as != nil {
+			actualDay = dayOf(*as)
+		}
 		acts = append(acts, ReportActivity{
 			Room: a.RoomName, ActivityCode: a.ActivityCode, Name: a.Name,
 			RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: roundNameOf(a),
@@ -189,6 +228,8 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 			ActualStartUTC: isop(as), ActualEndUTC: isop(ae),
 			ScheduledStartLocal: *fmtLocal(&ss, loc), ScheduledEndLocal: *fmtLocal(&se, loc),
 			ActualStartLocal: fmtLocal(as, loc), ActualEndLocal: fmtLocal(ae, loc),
+			DayNumber: dayOf(ss), ScheduledStartHM: ss.In(loc).Format("15:04"),
+			ActualStartDay: actualDay, ActualStartHM: hm(as, loc),
 			StartDeltaMin: deltaMin(as, &ss), EndDeltaMin: deltaMin(effEnd, &se),
 			PlannedDurationMin: plannedDur, ActualDurationMin: actualDur, DurationDeltaMin: durDelta,
 		})
@@ -208,6 +249,7 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 		logs = append(logs, LogEntryDTO{
 			Room: e.RoomName, ActivityCode: e.ActivityCode, Name: e.ActivityName,
 			Action: e.Action, OccurredAtUTC: iso(t), OccurredAtLocal: local,
+			OccurredAtDay: dayOf(t), OccurredAtHM: t.In(loc).Format("15:04"),
 		})
 	}
 
@@ -381,7 +423,7 @@ func s2s(v *string) string {
 }
 
 var reportCSVCols = []string{
-	"room", "activity_code", "name", "round_code", "group_number", "is_round", "status",
+	"room", "day", "activity_code", "name", "round_code", "group_number", "is_round", "status",
 	"scheduled_start_local", "actual_start_local", "start_delta_min",
 	"scheduled_end_local", "actual_end_local", "end_delta_min",
 	"planned_duration_min", "actual_duration_min", "duration_delta_min",
@@ -402,7 +444,7 @@ func ReportCSV(ctx context.Context, s store.Store, at time.Time) (string, error)
 			grp = itoa(int(*a.GroupNumber))
 		}
 		_ = w.Write([]string{
-			a.Room, a.ActivityCode, a.Name, s2s(a.RoundCode), grp, strconv.FormatBool(a.IsRound), a.Status,
+			a.Room, itoa(a.DayNumber), a.ActivityCode, a.Name, s2s(a.RoundCode), grp, strconv.FormatBool(a.IsRound), a.Status,
 			a.ScheduledStartLocal, s2s(a.ActualStartLocal), f2s(a.StartDeltaMin),
 			a.ScheduledEndLocal, s2s(a.ActualEndLocal), f2s(a.EndDeltaMin),
 			f2s(a.PlannedDurationMin), f2s(a.ActualDurationMin), f2s(a.DurationDeltaMin),

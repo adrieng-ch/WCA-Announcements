@@ -2,7 +2,12 @@
   "formatVersion": "1.0",
   "id": "GroupsDemo2026",
   "name": "Groups Demo 2026",
-  "persons": [],
+  "persons": [
+    { "name": "Dana Delegate", "wcaUserId": 1001, "wcaId": "2015DELE01", "roles": ["delegate"] },
+    { "name": "Tam Trainee", "wcaUserId": 1002, "wcaId": "2019TRAI01", "roles": ["trainee-delegate"] },
+    { "name": "Ola Organizer", "wcaUserId": 1003, "wcaId": "2018ORGA01", "roles": ["organizer"] },
+    { "name": "Cody Competitor", "wcaUserId": 1004, "wcaId": "2022COMP01", "roles": [] }
+  ],
   "events": [],
   "schedule": {
     "startDate": "2026-01-10",

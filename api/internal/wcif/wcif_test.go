@@ -70,6 +70,25 @@ func TestLoadFlattensGroups(t *testing.T) {
 	}
 }
 
+func TestOperatorUserIDs(t *testing.T) {
+	ing := load(t)
+	got := map[int64]bool{}
+	for _, id := range ing.OperatorWCAUserIDs {
+		got[id] = true
+	}
+	// delegate 1001 and trainee-delegate 1002 in; organizer 1003 and
+	// competitor 1004 out.
+	if !got[1001] || !got[1002] {
+		t.Fatalf("delegates missing: %v", ing.OperatorWCAUserIDs)
+	}
+	if got[1003] || got[1004] {
+		t.Fatalf("organizer/competitor should not be operators: %v", ing.OperatorWCAUserIDs)
+	}
+	if len(ing.OperatorWCAUserIDs) != 2 {
+		t.Fatalf("want exactly 2 operators, got %v", ing.OperatorWCAUserIDs)
+	}
+}
+
 func TestBuildSyncGroupsByRoundCode(t *testing.T) {
 	ing := load(t)
 	groups, mism := BuildSyncGroups(ing)

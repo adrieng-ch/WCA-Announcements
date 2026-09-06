@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
-import { getSession, managedCompetitions, searchCompetitions, setupCompetition } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, getSession, managedCompetitions, searchCompetitions, setupCompetition } from "@/lib/api";
 import type { Competition, Session } from "@/lib/types";
 
 export function SetupPanel() {
@@ -39,11 +39,11 @@ export function SetupPanel() {
     }
   }, [session, params]);
 
-  const load = useCallback(async (id: string) => {
+  const load = useCallback(async (id: string, force = false) => {
     setBusy(id);
     setNote({ text: `Pulling WCIF for ${id}…`, kind: "" });
     try {
-      const r = await setupCompetition(id);
+      const r = await setupCompetition(id, force);
       const errCount = r.schedule_errors?.length ?? 0;
       setNote({
         kind: "ok",
@@ -59,11 +59,31 @@ export function SetupPanel() {
         ),
       });
     } catch (e) {
-      setNote({ kind: "err", text: e instanceof Error ? e.message : String(e) });
+      const inProgress = e instanceof ApiError && e.status === 409 && /in progress/i.test(e.message);
+      setNote({
+        kind: "err",
+        text: inProgress ? (
+          <>
+            A competition is already in progress — loading a new one wipes its state and the report.{" "}
+            <button
+              onClick={() => void loadRef.current(id, true)}
+              className="rounded bg-red-600 px-2 py-0.5 text-xs font-semibold text-white"
+            >
+              Replace anyway
+            </button>
+          </>
+        ) : e instanceof Error ? (
+          e.message
+        ) : (
+          String(e)
+        ),
+      });
     } finally {
       setBusy(null);
     }
   }, []);
+  const loadRef = useRef(load);
+  loadRef.current = load;
 
   const doSearch = useCallback(async () => {
     const q = query.trim();
@@ -126,6 +146,7 @@ export function SetupPanel() {
           </>
         ) : session.logged_in ? (
           <div className="flex items-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element -- one small remote WCA avatar, not worth next/image domain config */}
             {session.user?.avatar && <img src={session.user.avatar} alt="" className="h-10 w-10 rounded-full" />}
             <span>
               <b>{session.user?.name ?? "WCA user"}</b>{" "}
@@ -143,8 +164,16 @@ export function SetupPanel() {
         )}
       </Section>
 
-      <Section title="Choose a competition">
+      <Section title={session?.wca_configured ? "Your delegated competitions" : "Choose a competition"}>
+        {session?.wca_configured && session.logged_in && (
+          <p className="mb-2 text-[12.5px] text-neutral-500">
+            Only competitions you are listed as a delegate of can be loaded.
+          </p>
+        )}
         {managed?.list && managed.list.length > 0 && <ul>{managed.list.map(compRow)}</ul>}
+        {managed?.list && managed.list.length === 0 && !managed.msg && (
+          <div className="mb-2 text-sm text-neutral-500">You aren&apos;t a delegate of any competitions.</div>
+        )}
         {managed?.msg && <div className="mb-2 text-sm text-neutral-500">{managed.msg}</div>}
 
         <div className="mt-1.5 flex gap-2">
@@ -152,7 +181,7 @@ export function SetupPanel() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && doSearch()}
-            placeholder="Search by name, or paste a competition ID"
+            placeholder={session?.wca_configured ? "Filter your delegated competitions" : "Search by name, or paste a competition ID"}
             className="flex-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-sm dark:border-neutral-600 dark:bg-neutral-800"
           />
           <button onClick={doSearch} className="rounded-lg border border-neutral-300 px-4 py-2 text-sm font-semibold dark:border-neutral-600">

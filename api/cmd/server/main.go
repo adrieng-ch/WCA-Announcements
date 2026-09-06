@@ -12,6 +12,11 @@ import (
 	"syscall"
 	"time"
 
+	// Embed the zoneinfo DB so time.LoadLocation("Europe/Zurich") works even
+	// on a minimal container (no system tzdata) -- otherwise every local time
+	// in the report and displays silently falls back to UTC.
+	_ "time/tzdata"
+
 	"wcaannounce/internal/config"
 	"wcaannounce/internal/httpx"
 	"wcaannounce/internal/pg"
@@ -56,6 +61,15 @@ func main() {
 	if meta, _ := store.Meta(ctx); meta["schedule_errors"] != "" && meta["schedule_errors"] != "null" && meta["schedule_errors"] != "[]" {
 		log.Printf("!! schedule errors present -- the console shows them as a pre-competition gate")
 	}
+	if meta, _ := store.Meta(ctx); cfg.WCAConfigured() {
+		if ids := meta["authorized_user_ids"]; ids == "" || ids == "[]" || ids == "null" {
+			log.Printf("note: the loaded competition lists no delegates/organizers -- any signed-in WCA user can operate; set ALLOWED_WCA_IDS to restrict")
+		}
+	}
+
+	if cfg.SessionSecretEphemeral && cfg.WCAConfigured() {
+		log.Print("SESSION_SECRET not set -- generated a random one; logins won't survive a restart")
+	}
 
 	wcaClient := wca.New(cfg.WCAOrigin, cfg.WCAClientID, cfg.WCAClientSecret, cfg.WCAScope)
 	srv := httpx.NewServer(cfg, store, wcaClient)
@@ -78,6 +92,7 @@ func main() {
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
 	log.Print("shutting down")
+	srv.Shutdown() // close SSE streams so Shutdown doesn't block on them
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = httpServer.Shutdown(shutCtx)

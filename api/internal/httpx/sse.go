@@ -14,25 +14,39 @@ import (
 // subscriber has a small buffered channel; a slow client that fills its
 // buffer is dropped rather than blocking the broadcaster.
 type hub struct {
-	mu   sync.Mutex
-	subs map[chan []byte]struct{}
+	mu     sync.Mutex
+	subs   map[chan []byte]struct{}
+	closed bool
 }
 
 func newHub() *hub { return &hub{subs: map[chan []byte]struct{}{}} }
 
+// A subscriber channel is closed exactly once, by whoever removes it from
+// subs (unsubscribe, a slow-consumer drop in broadcast, or close).
+func (h *hub) drop(ch chan []byte) {
+	if _, ok := h.subs[ch]; ok {
+		delete(h.subs, ch)
+		close(ch)
+	}
+}
+
 func (h *hub) subscribe() chan []byte {
-	ch := make(chan []byte, 8)
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		ch := make(chan []byte)
+		close(ch)
+		return ch
+	}
+	ch := make(chan []byte, 8)
 	h.subs[ch] = struct{}{}
-	h.mu.Unlock()
 	return ch
 }
 
 func (h *hub) unsubscribe(ch chan []byte) {
 	h.mu.Lock()
-	delete(h.subs, ch)
+	h.drop(ch)
 	h.mu.Unlock()
-	close(ch)
 }
 
 func (h *hub) broadcast(payload []byte) {
@@ -42,9 +56,18 @@ func (h *hub) broadcast(payload []byte) {
 		select {
 		case ch <- payload:
 		default:
-			delete(h.subs, ch)
-			close(ch)
+			h.drop(ch) // slow consumer
 		}
+	}
+}
+
+// close ends every open stream (called on server shutdown).
+func (h *hub) close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closed = true
+	for ch := range h.subs {
+		h.drop(ch)
 	}
 }
 

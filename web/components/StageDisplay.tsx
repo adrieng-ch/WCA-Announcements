@@ -43,6 +43,10 @@ export function StageDisplay({ roomId }: { roomId: number }) {
     }
   } else if (room) {
     now = room.counts.pending ? "Waiting to begin" : "Day complete";
+  } else if (!state) {
+    now = "Connecting…";
+  } else if (state.rooms.length === 0) {
+    now = "Waiting for a competition";
   } else {
     now = "Unknown stage";
   }

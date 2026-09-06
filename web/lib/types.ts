@@ -55,6 +55,8 @@ export interface Session {
   wca_configured: boolean;
   wca_origin: string;
   logged_in: boolean;
+  /** may run the operator controls (delegate of the loaded comp, or dev mode) */
+  is_operator: boolean;
   user: { id: number; name: string; wca_id: string; avatar: string } | null;
   competition: { id: string; timezone: string; rooms: number } | null;
 }
@@ -91,6 +93,10 @@ export interface ReportActivity {
   actual_start_local: string | null;
   scheduled_end_local: string;
   actual_end_local: string | null;
+  day_number: number;
+  scheduled_start_hm: string;
+  actual_start_day: number;
+  actual_start_hm: string | null;
   start_delta_min: number | null;
   end_delta_min: number | null;
   planned_duration_min: number | null;
@@ -131,5 +137,7 @@ export interface Report {
     action: string;
     occurred_at_utc: string;
     occurred_at_local: string;
+    occurred_at_day: number;
+    occurred_at_hm: string;
   }[];
 }

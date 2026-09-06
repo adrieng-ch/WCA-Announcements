@@ -22,9 +22,27 @@ var (
 	ErrNoNextActivity    = errors.New("room has nothing left to advance to")
 	ErrNoCurrentActivity = errors.New("room has no current activity")
 	ErrNothingToRevert   = errors.New("room has nothing to revert")
+	ErrStaleView         = errors.New("this stage was changed on another device -- reload")
 )
 
 func now() time.Time { return time.Now().UTC() }
+
+// checkExpected implements optimistic concurrency: if the caller passed the
+// activity id it believes is current (0 for none) and it no longer matches,
+// someone else moved the stage first.
+func checkExpected(cur *store.Activity, expected *int64) error {
+	if expected == nil {
+		return nil
+	}
+	var curID int64
+	if cur != nil {
+		curID = cur.ID
+	}
+	if curID != *expected {
+		return ErrStaleView
+	}
+	return nil
+}
 
 func strp(s string) *string {
 	if s == "" {
@@ -48,6 +66,12 @@ func Seed(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath strin
 		mismatches = []wcif.Mismatch{}
 	}
 	errsJSON, _ := json.Marshal(mismatches) // always a JSON array, never "null"
+
+	ops := ing.OperatorWCAUserIDs
+	if ops == nil {
+		ops = []int64{}
+	}
+	opsJSON, _ := json.Marshal(ops)
 
 	return s.WithTx(ctx, func(tx store.Store) error {
 		if err := tx.Reset(ctx); err != nil {
@@ -80,9 +104,10 @@ func Seed(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath strin
 			}
 		}
 		meta := map[string]string{
-			"competition_id":  ing.CompetitionID,
-			"timezone":        ing.Timezone,
-			"schedule_errors": string(errsJSON),
+			"competition_id":      ing.CompetitionID,
+			"timezone":            ing.Timezone,
+			"schedule_errors":     string(errsJSON),
+			"authorized_user_ids": string(opsJSON), // WCA user ids of delegates/organizers
 		}
 		if wcifPath != "" {
 			meta["wcif_path"] = wcifPath
@@ -121,9 +146,16 @@ type RevertResult struct {
 }
 
 // Advance moves this room's pointer to its next pending activity.
-func Advance(ctx context.Context, s store.Store, roomID int64) (*AdvanceResult, error) {
+func Advance(ctx context.Context, s store.Store, roomID int64, expected *int64) (*AdvanceResult, error) {
 	var res *AdvanceResult
 	err := s.WithTx(ctx, func(tx store.Store) error {
+		cur, err := tx.CurrentActivity(ctx, roomID)
+		if err != nil {
+			return err
+		}
+		if err := checkExpected(cur, expected); err != nil {
+			return err
+		}
 		next, err := tx.NextPending(ctx, roomID)
 		if err != nil {
 			return err
@@ -132,10 +164,6 @@ func Advance(ctx context.Context, s store.Store, roomID int64) (*AdvanceResult, 
 			return fmt.Errorf("%w: room %d", ErrNoNextActivity, roomID)
 		}
 		t := now()
-		cur, err := tx.CurrentActivity(ctx, roomID)
-		if err != nil {
-			return err
-		}
 		var prevID *int64
 		if cur != nil {
 			if err := tx.MarkDone(ctx, cur.ID, t); err != nil {
@@ -167,11 +195,14 @@ func Advance(ctx context.Context, s store.Store, roomID int64) (*AdvanceResult, 
 
 // Finish closes a room's last running item out: current -> done with a real
 // actual_end, pointer cleared. Makes the report read as complete.
-func Finish(ctx context.Context, s store.Store, roomID int64) (*FinishResult, error) {
+func Finish(ctx context.Context, s store.Store, roomID int64, expected *int64) (*FinishResult, error) {
 	var res *FinishResult
 	err := s.WithTx(ctx, func(tx store.Store) error {
 		cur, err := tx.CurrentActivity(ctx, roomID)
 		if err != nil {
+			return err
+		}
+		if err := checkExpected(cur, expected); err != nil {
 			return err
 		}
 		if cur == nil {
@@ -196,11 +227,14 @@ func Finish(ctx context.Context, s store.Store, roomID int64) (*FinishResult, er
 // Revert undoes this room's last state change: an advance (advanced item ->
 // pending, previous restored to current keeping its actual_start) or a finish
 // (finished item -> current, actual_end cleared).
-func Revert(ctx context.Context, s store.Store, roomID int64) (*RevertResult, error) {
+func Revert(ctx context.Context, s store.Store, roomID int64, expected *int64) (*RevertResult, error) {
 	var res *RevertResult
 	err := s.WithTx(ctx, func(tx store.Store) error {
 		cur, err := tx.CurrentActivity(ctx, roomID)
 		if err != nil {
+			return err
+		}
+		if err := checkExpected(cur, expected); err != nil {
 			return err
 		}
 		t := now()

@@ -2,8 +2,11 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -23,6 +26,19 @@ type Config struct {
 	WebURL    string // base URL of the Next app, for post-login redirects
 	CacheDir  string // where downloaded WCIF JSON is cached
 	Bootstrap string // optional WCIF file to seed a fresh DB from
+
+	// HMAC key for the signed session + OAuth-state cookies. From
+	// SESSION_SECRET (hex or raw); a random one is generated if unset, in
+	// which case sessions don't survive a restart.
+	SessionSecret          []byte
+	SessionSecretEphemeral bool
+
+	// Always-authorized operators regardless of the loaded competition's
+	// delegate/organizer list. From ALLOWED_WCA_IDS (comma-separated): a
+	// numeric entry matches the WCA user id, an alphanumeric one the WCA id
+	// (e.g. "2017GUNT01").
+	AllowedUserIDs map[int64]bool
+	AllowedWCAIDs  map[string]bool
 }
 
 func env(key, def string) string {
@@ -54,6 +70,32 @@ func Load() (Config, error) {
 	}
 	if c.WCARedirectURI == "" {
 		c.WCARedirectURI = c.PublicURL + "/oauth/callback"
+	}
+
+	c.AllowedUserIDs = map[int64]bool{}
+	c.AllowedWCAIDs = map[string]bool{}
+	for _, tok := range strings.Split(os.Getenv("ALLOWED_WCA_IDS"), ",") {
+		tok = strings.TrimSpace(tok)
+		if tok == "" {
+			continue
+		}
+		if id, err := strconv.ParseInt(tok, 10, 64); err == nil {
+			c.AllowedUserIDs[id] = true
+		} else {
+			c.AllowedWCAIDs[strings.ToUpper(tok)] = true
+		}
+	}
+
+	if raw := os.Getenv("SESSION_SECRET"); raw != "" {
+		if b, err := hex.DecodeString(raw); err == nil && len(b) >= 16 {
+			c.SessionSecret = b
+		} else {
+			c.SessionSecret = []byte(raw)
+		}
+	} else {
+		c.SessionSecret = make([]byte, 32)
+		_, _ = rand.Read(c.SessionSecret)
+		c.SessionSecretEphemeral = true
 	}
 	return c, nil
 }

@@ -16,14 +16,25 @@ import (
 
 var nonSlug = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
+// Parse decodes WCIF bytes without touching the store (so callers can run
+// authorization checks against Ingested.OperatorWCAUserIDs before seeding).
+func Parse(data []byte) (*wcif.Ingested, error) {
+	return wcif.Load(bytes.NewReader(data))
+}
+
+// ApplyIngested (re)seeds the store from an already-parsed WCIF.
+func ApplyIngested(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath string) error {
+	return engine.Seed(ctx, s, ing, wcifPath)
+}
+
 // Apply parses WCIF bytes and (re)seeds the store from them. wcifPath, if set,
 // is recorded in meta so a restart can re-seed from the same file.
 func Apply(ctx context.Context, s store.Store, data []byte, wcifPath string) (*wcif.Ingested, error) {
-	ing, err := wcif.Load(bytes.NewReader(data))
+	ing, err := Parse(data)
 	if err != nil {
 		return nil, err
 	}
-	if err := engine.Seed(ctx, s, ing, wcifPath); err != nil {
+	if err := ApplyIngested(ctx, s, ing, wcifPath); err != nil {
 		return nil, err
 	}
 	return ing, nil

@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { roomAction } from "@/lib/api";
+import { ApiError, getSession, roomAction } from "@/lib/api";
 import { fmtDay, fmtHM, human, minsFromNow, minsSince, nowClock, startedLateMin } from "@/lib/format";
-import type { RoomView } from "@/lib/types";
+import type { RoomView, Session } from "@/lib/types";
 import { useLiveState } from "@/lib/useLiveState";
 
 function urgency(r: RoomView): "" | "warn" | "urgent" {
@@ -21,27 +21,46 @@ function urgency(r: RoomView): "" | "warn" | "urgent" {
 
 const railClass = { "": "border-l-neutral-300 dark:border-l-neutral-700", warn: "border-l-amber-500", urgent: "border-l-red-500" };
 
-function Card({ r, tz }: { r: RoomView; tz: string }) {
+const Card = function Card({
+  r,
+  tz,
+  cardRef,
+  readOnly,
+}: {
+  r: RoomView;
+  tz: string;
+  cardRef?: (el: HTMLDivElement | null) => void;
+  readOnly?: boolean;
+}) {
   const [armed, setArmed] = useState(false);
   const [err, setErr] = useState("");
+  const [pending, setPending] = useState<"advance" | "finish" | "revert" | null>(null);
   const armTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(armTimer.current), []);
 
   const total = r.counts.done + r.counts.pending + (r.current ? 1 : 0);
   const pct = total ? ((r.counts.done + (r.current ? 0.5 : 0)) / total) * 100 : 0;
   const endOfDay = !r.next_up.length && r.current;
+  const expected = r.current?.activity_id ?? 0;
 
   const doAction = useCallback(
     async (action: "advance" | "finish" | "revert") => {
       setErr("");
       setArmed(false);
+      setPending(action);
       try {
-        await roomAction(r.room_id, action);
+        await roomAction(r.room_id, action, expected);
       } catch (e) {
-        setErr(e instanceof Error ? e.message : String(e));
+        if (e instanceof ApiError && e.status === 409 && /another device/i.test(e.message)) {
+          setErr("Another device just changed this stage — view refreshed.");
+        } else {
+          setErr(e instanceof Error ? e.message : String(e));
+        }
+      } finally {
+        setPending(null);
       }
     },
-    [r.room_id],
+    [r.room_id, expected],
   );
 
   const revertClick = () => {
@@ -113,7 +132,10 @@ function Card({ r, tz }: { r: RoomView; tz: string }) {
     sync = <span className="text-emerald-600 dark:text-emerald-500">✓ in sync with the other stage{ss.siblings.length > 1 ? "s" : ""}</span>;
 
   return (
-    <div className={`flex flex-col gap-2.5 rounded-xl border border-neutral-300 border-l-4 bg-white p-4 dark:border-neutral-700 dark:bg-neutral-900 ${railClass[urgency(r)]}`}>
+    <div
+      ref={cardRef}
+      className={`flex scroll-mt-20 flex-col gap-2.5 rounded-xl border border-neutral-300 border-l-4 bg-white p-4 dark:border-neutral-700 dark:bg-neutral-900 ${railClass[urgency(r)]}`}
+    >
       <h2 className="flex items-baseline justify-between gap-2.5 text-[15px] font-semibold">
         <span>{r.room_name}</span>
         <span className="whitespace-nowrap text-xs font-normal text-neutral-400">
@@ -128,28 +150,29 @@ function Card({ r, tz }: { r: RoomView; tz: string }) {
       <div className="min-h-[1.25em] text-[12.5px]">{sync}</div>
       <div className="mt-1 flex gap-2">
         <button
+          data-advance
           onClick={() => void doAction(endOfDay ? "finish" : "advance")}
-          disabled={!r.next_up.length && !endOfDay}
-          className={`flex-1 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-40 ${endOfDay ? "bg-emerald-600" : "bg-blue-600"}`}
+          disabled={readOnly || pending !== null || (!r.next_up.length && !endOfDay)}
+          className={`flex-1 rounded-lg px-3 py-3 text-sm font-semibold text-white transition-opacity disabled:opacity-40 sm:py-2.5 ${endOfDay ? "bg-emerald-600" : "bg-blue-600"}`}
         >
-          {endOfDay ? "Finish stage ✓" : "Advance ▶"}
+          {pending === "advance" || pending === "finish" ? "…" : endOfDay ? "Finish stage ✓" : "Advance ▶"}
         </button>
         <button
           onClick={revertClick}
-          disabled={!r.can_revert}
-          className={`rounded-lg border px-3 py-2 text-sm font-semibold disabled:opacity-40 ${
+          disabled={readOnly || pending !== null || !r.can_revert}
+          className={`rounded-lg border px-3 py-3 text-sm font-semibold disabled:opacity-40 sm:py-2.5 ${
             armed
               ? "border-red-400 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400"
               : "border-neutral-300 text-neutral-600 dark:border-neutral-600 dark:text-neutral-300"
           }`}
         >
-          {armed ? "Confirm undo" : "Revert ↺"}
+          {pending === "revert" ? "…" : armed ? "Confirm undo" : "Revert ↺"}
         </button>
       </div>
       {err && <div className="text-xs text-red-600">{err}</div>}
     </div>
   );
-}
+};
 
 function Row({ k, children }: { k: string; children: React.ReactNode }) {
   return (
@@ -174,10 +197,36 @@ export function AdminConsole() {
   const { state, status } = useLiveState();
   const tz = state?.timezone ?? "UTC";
   const [clock, setClock] = useState(() => nowClock(tz));
+  const [session, setSession] = useState<Session | null>(null);
+  const cards = useRef<(HTMLDivElement | null)[]>([]);
+
   useEffect(() => {
     const t = setInterval(() => setClock(nowClock(state?.timezone ?? "UTC")), 15000);
     return () => clearInterval(t);
   }, [state?.timezone]);
+
+  useEffect(() => {
+    getSession().then(setSession).catch(() => {});
+  }, []);
+
+  // 1–9 focuses stage N's primary button (Enter/Space to activate).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= 9) {
+        const el = cards.current[n - 1];
+        el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        el?.querySelector<HTMLButtonElement>("button[data-advance]")?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const needsLogin = session?.wca_configured && !session.logged_in;
+  const notDelegate = session?.logged_in && session.is_operator === false;
+  const readOnly = Boolean(needsLogin || notDelegate);
 
   return (
     <div>
@@ -185,9 +234,9 @@ export function AdminConsole() {
         <h1 className="text-[15px] font-semibold">{(state?.competition_id ?? "Organizer") + " — organizer console"}</h1>
         <span className="flex-1" />
         <span className="tabular-nums text-sm text-neutral-500">{clock}</span>
-        <span className={`inline-flex items-center gap-1.5 text-xs ${status === "live" ? "text-emerald-600" : "text-red-600"}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${status === "live" ? "bg-emerald-500" : "bg-red-500"}`} />
-          live
+        <span className={`inline-flex items-center gap-1.5 text-xs ${status === "live" ? "text-emerald-600" : "text-amber-600"}`}>
+          <span className={`h-1.5 w-1.5 rounded-full ${status === "live" ? "bg-emerald-500" : "animate-pulse bg-amber-500"}`} />
+          {status === "live" ? "live" : "reconnecting"}
         </span>
         <Link href="/report" className="text-sm text-blue-600 dark:text-blue-400">
           Report
@@ -196,6 +245,25 @@ export function AdminConsole() {
           Change competition
         </Link>
       </header>
+
+      {needsLogin && (
+        <div className="flex items-center justify-between gap-3 bg-amber-100 px-5 py-2 text-[13px] text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+          <span>Sign in with your WCA account to advance rounds or change the competition.</span>
+          <a href="/login" className="shrink-0 rounded-md bg-amber-600 px-3 py-1 font-semibold text-white">
+            Log in with WCA
+          </a>
+        </div>
+      )}
+
+      {notDelegate && (
+        <div className="bg-red-100 px-5 py-2 text-[13px] text-red-900 dark:bg-red-950/50 dark:text-red-200">
+          Signed in as <b>{session?.user?.name}</b> — not listed as a delegate of{" "}
+          {state?.competition_id ?? "this competition"}. The controls are read-only.{" "}
+          <a href="/logout" className="underline">
+            Sign out
+          </a>
+        </div>
+      )}
 
       {state?.schedule_errors && state.schedule_errors.length > 0 && (
         <div className="mx-5 mt-4 rounded-xl border border-red-300 bg-red-50 p-3.5 text-[13px] leading-relaxed text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
@@ -212,7 +280,7 @@ export function AdminConsole() {
         </div>
       )}
 
-      <main className="grid gap-4 p-5 [grid-template-columns:repeat(auto-fill,minmax(320px,1fr))]">
+      <main className="grid grid-cols-1 gap-4 p-5 sm:[grid-template-columns:repeat(auto-fill,minmax(320px,1fr))]">
         {(state?.rooms ?? []).length === 0 && (
           <div className="rounded-xl border border-neutral-300 bg-white p-4 text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
             No competition loaded.{" "}
@@ -221,8 +289,8 @@ export function AdminConsole() {
             </Link>
           </div>
         )}
-        {state?.rooms.map((r) => (
-          <Card key={r.room_id} r={r} tz={tz} />
+        {state?.rooms.map((r, i) => (
+          <Card key={r.room_id} r={r} tz={tz} readOnly={readOnly} cardRef={(el) => (cards.current[i] = el)} />
         ))}
       </main>
     </div>

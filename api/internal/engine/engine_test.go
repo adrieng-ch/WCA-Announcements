@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -63,7 +64,7 @@ func TestAdvanceFinishRevert(t *testing.T) {
 	a, b := rooms[0].ID, rooms[1].ID
 
 	// B opens the round; A hasn't moved -> B waiting on A.
-	rB, err := Advance(ctx, s, b)
+	rB, err := Advance(ctx, s, b, nil)
 	if err != nil {
 		t.Fatalf("advance B: %v", err)
 	}
@@ -72,7 +73,7 @@ func TestAdvanceFinishRevert(t *testing.T) {
 	}
 
 	// A advances into a *different group* of the same round -> in sync.
-	rA, err := Advance(ctx, s, a)
+	rA, err := Advance(ctx, s, a, nil)
 	if err != nil {
 		t.Fatalf("advance A: %v", err)
 	}
@@ -82,11 +83,11 @@ func TestAdvanceFinishRevert(t *testing.T) {
 
 	// Drain A to the end, then finish it.
 	for {
-		if _, err := Advance(ctx, s, a); err != nil {
+		if _, err := Advance(ctx, s, a, nil); err != nil {
 			break
 		}
 	}
-	if _, err := Finish(ctx, s, a); err != nil {
+	if _, err := Finish(ctx, s, a, nil); err != nil {
 		t.Fatalf("finish A: %v", err)
 	}
 	if cur, _ := s.CurrentActivity(ctx, a); cur != nil {
@@ -94,7 +95,7 @@ func TestAdvanceFinishRevert(t *testing.T) {
 	}
 
 	// Revert undoes the finish.
-	rv, err := Revert(ctx, s, a)
+	rv, err := Revert(ctx, s, a, nil)
 	if err != nil {
 		t.Fatalf("revert finish: %v", err)
 	}
@@ -117,9 +118,9 @@ func TestRevertOfAdvance(t *testing.T) {
 	rooms, _ := s.ListRooms(ctx)
 	a := rooms[0].ID
 
-	first, _ := Advance(ctx, s, a)
-	second, _ := Advance(ctx, s, a)
-	rv, err := Revert(ctx, s, a)
+	first, _ := Advance(ctx, s, a, nil)
+	second, _ := Advance(ctx, s, a, nil)
+	rv, err := Revert(ctx, s, a, nil)
 	if err != nil {
 		t.Fatalf("revert: %v", err)
 	}
@@ -136,6 +137,27 @@ func TestRevertOfAdvance(t *testing.T) {
 	}
 }
 
+func TestStaleView(t *testing.T) {
+	s := seeded(t)
+	ctx := context.Background()
+	a := int64(1)
+
+	// Device 1 sees "no current" and advances.
+	none := int64(0)
+	if _, err := Advance(ctx, s, a, &none); err != nil {
+		t.Fatalf("first advance: %v", err)
+	}
+	// Device 2 still thinks there's no current -> rejected.
+	if _, err := Advance(ctx, s, a, &none); !errors.Is(err, ErrStaleView) {
+		t.Fatalf("stale advance should be ErrStaleView, got %v", err)
+	}
+	// Device 1 (up to date) can continue.
+	cur, _ := s.CurrentActivity(ctx, a)
+	if _, err := Advance(ctx, s, a, &cur.ID); err != nil {
+		t.Fatalf("fresh advance: %v", err)
+	}
+}
+
 func TestReport(t *testing.T) {
 	s := seeded(t)
 	ctx := context.Background()
@@ -143,11 +165,11 @@ func TestReport(t *testing.T) {
 
 	for _, r := range rooms {
 		for {
-			if _, err := Advance(ctx, s, r.ID); err != nil {
+			if _, err := Advance(ctx, s, r.ID, nil); err != nil {
 				break
 			}
 		}
-		if _, err := Finish(ctx, s, r.ID); err != nil {
+		if _, err := Finish(ctx, s, r.ID, nil); err != nil {
 			t.Fatalf("finish %d: %v", r.ID, err)
 		}
 	}

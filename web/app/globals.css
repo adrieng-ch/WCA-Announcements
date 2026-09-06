@@ -16,3 +16,32 @@ body {
 body {
   font-family: var(--font-sans);
 }
+
+@media print {
+  /* the report is the one page people print for the delegate's write-up */
+  @page {
+    size: landscape;
+    margin: 12mm;
+  }
+  body {
+    background: #fff;
+    color: #000;
+  }
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  table {
+    font-size: 9.5px;
+    width: 100% !important;
+    table-layout: auto;
+  }
+  section {
+    box-shadow: none;
+  }
+  tr,
+  section,
+  details {
+    break-inside: avoid;
+  }
+}

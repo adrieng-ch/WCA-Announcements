@@ -173,19 +173,6 @@ func slim(raw []map[string]any) []Competition {
 	return out
 }
 
-// ManagedCompetitions needs the manage_competitions scope; the caller treats
-// an error as "fall back to search".
-func (c *Client) ManagedCompetitions(ctx context.Context, token string) ([]Competition, error) {
-	var raw []map[string]any
-	err := c.apiGet(ctx, "/competitions", url.Values{
-		"managed_by_me": {"true"}, "sort": {"-start_date"}, "per_page": {"100"},
-	}, token, &raw)
-	if err != nil {
-		return nil, err
-	}
-	return slim(raw), nil
-}
-
 func (c *Client) SearchCompetitions(ctx context.Context, query string) ([]Competition, error) {
 	var raw []map[string]any
 	err := c.apiGet(ctx, "/competitions", url.Values{
@@ -195,6 +182,61 @@ func (c *Client) SearchCompetitions(ctx context.Context, query string) ([]Compet
 		return nil, err
 	}
 	return slim(raw), nil
+}
+
+func asInt64(v any) int64 {
+	switch n := v.(type) {
+	case float64:
+		return int64(n)
+	case int64:
+		return n
+	case int:
+		return int64(n)
+	}
+	return 0
+}
+
+// userInLists reports whether meID appears in any of the given competition
+// people arrays (each element a {"id": <number>, ...} object).
+func userInLists(meID int64, lists ...any) bool {
+	for _, l := range lists {
+		arr, _ := l.([]any)
+		for _, e := range arr {
+			if m, ok := e.(map[string]any); ok && asInt64(m["id"]) == meID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// MyDelegatedCompetitions returns the competitions the signed-in user is a
+// (trainee-)delegate of -- NOT ones they merely organise. Needs the
+// manage_competitions scope.
+func (c *Client) MyDelegatedCompetitions(ctx context.Context, token string, meID int64) ([]Competition, error) {
+	var raw []map[string]any
+	if err := c.apiGet(ctx, "/competitions", url.Values{
+		"managed_by_me": {"true"}, "sort": {"-start_date"}, "per_page": {"100"},
+	}, token, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Competition, 0, len(raw))
+	for _, cm := range raw {
+		dels, hasDels := cm["delegates"]
+		trainees := cm["trainee_delegates"]
+		if !hasDels {
+			// the list payload didn't inline the people -- fetch the comp
+			id, _ := cm["id"].(string)
+			var full map[string]any
+			if err := c.apiGet(ctx, "/competitions/"+url.PathEscape(id), nil, token, &full); err == nil {
+				dels, trainees = full["delegates"], full["trainee_delegates"]
+			}
+		}
+		if userInLists(meID, dels, trainees) {
+			out = append(out, slim([]map[string]any{cm})[0])
+		}
+	}
+	return out, nil
 }
 
 // FetchPublicWCIF returns the raw WCIF JSON bytes (no auth).

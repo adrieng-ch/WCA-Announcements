@@ -3,7 +3,6 @@ package httpx
 import (
 	"encoding/json"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -20,31 +19,25 @@ type Server struct {
 	store     store.Store
 	wca       *wca.Client
 	hub       *hub
+	sign      *signer
 	lookahead int
-
-	mu       sync.Mutex
-	sessions map[string]session   // sid -> session
-	states   map[string]time.Time // oauth state -> created
-}
-
-type session struct {
-	Token   string
-	User    *wca.User
-	Created time.Time
 }
 
 func NewServer(cfg config.Config, st store.Store, w *wca.Client) *Server {
 	return &Server{
 		cfg: cfg, store: st, wca: w, hub: newHub(), lookahead: 3,
-		sessions: map[string]session{}, states: map[string]time.Time{},
+		sign: &signer{key: cfg.SessionSecret},
 	}
 }
+
+// Shutdown closes every open SSE stream so http.Server.Shutdown doesn't wait
+// on them.
+func (s *Server) Shutdown() { s.hub.close() }
 
 func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(30 * time.Second))
 	if len(s.cfg.CORSOrigins) > 0 {
 		r.Use(cors.Handler(cors.Options{
 			AllowedOrigins:   s.cfg.CORSOrigins,
@@ -54,22 +47,36 @@ func (s *Server) Router() http.Handler {
 		}))
 	}
 
-	r.Get("/api/health", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
-
-	r.Get("/api/session", s.handleSession)
-	r.Get("/api/state", s.handleState)
-	r.Get("/api/state/{roomID}", s.handleRoomState)
+	// SSE runs forever -- never put it under a request timeout, and it must
+	// not inherit CORS/timeout groups below.
 	r.Get("/api/events", s.handleEvents)
-	r.Get("/api/competitions", s.handleCompetitions)
-	r.Post("/api/setup", s.handleSetup)
-	r.Get("/api/report", s.handleReport)
-	r.Get("/api/report.csv", s.handleReportCSV)
-	r.Get("/api/log.csv", s.handleLogCSV)
-	r.Post("/api/rooms/{roomID}/{action}", s.handleRoomAction)
 
+	// OAuth redirects: no timeout needed, small handlers.
 	r.Get("/login", s.handleLogin)
 	r.Get("/oauth/callback", s.handleOAuthCallback)
 	r.Get("/logout", s.handleLogout)
+
+	// Everything else: a request deadline. /api/setup gets longer because it
+	// downloads a WCIF and re-seeds a whole schedule in one transaction.
+	r.Group(func(r chi.Router) {
+		r.Use(middleware.Timeout(30 * time.Second))
+
+		r.Get("/api/health", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
+		r.Get("/api/session", s.handleSession)
+		r.Get("/api/state", s.handleState)
+		r.Get("/api/state/{roomID}", s.handleRoomState)
+		r.Get("/api/competitions", s.handleCompetitions)
+		r.Get("/api/report", s.handleReport)
+		r.Get("/api/report.csv", s.handleReportCSV)
+		r.Get("/api/log.csv", s.handleLogCSV)
+		r.Post("/api/rooms/{roomID}/{action}", s.requireOperator(s.handleRoomAction))
+	})
+	r.Group(func(r chi.Router) {
+		r.Use(middleware.Timeout(120 * time.Second))
+		// setup does its own per-competition delegate check (against the comp
+		// being loaded, not the one currently loaded).
+		r.Post("/api/setup", s.requireSession(s.handleSetup))
+	})
 
 	return r
 }

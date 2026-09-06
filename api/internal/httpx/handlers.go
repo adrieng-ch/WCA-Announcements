@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -23,15 +24,8 @@ func token(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-func (s *Server) sess(r *http.Request) (session, bool) {
-	c, err := r.Cookie("sid")
-	if err != nil {
-		return session{}, false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	v, ok := s.sessions[c.Value]
-	return v, ok
+func (s *Server) sess(r *http.Request) (*sessionData, bool) {
+	return s.readSession(r)
 }
 
 // ---- GET /api/session ----
@@ -56,9 +50,15 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		"logged_in":      logged,
 		"user":           nil,
 		"competition":    comp,
+		// true = may run operator controls. Always true in dev/LAN mode.
+		"is_operator": !s.wca.Configured(),
 	}
 	if logged {
 		out["user"] = sess.User
+		if s.wca.Configured() {
+			ok, _ := s.isOperator(ctx, sess)
+			out["is_operator"] = ok
+		}
 	}
 	writeJSON(w, 200, out)
 }
@@ -123,19 +123,31 @@ func (s *Server) handleRoomAction(w http.ResponseWriter, r *http.Request) {
 	action := chi.URLParam(r, "action")
 	ctx := r.Context()
 
+	// Optimistic-concurrency guard: the client sends the activity id it
+	// currently sees as "current" for this stage (0 for none). If it no
+	// longer matches, another device already changed the stage.
+	var body struct {
+		ExpectedCurrentID *int64 `json:"expected_current_id"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
 	var res any
 	switch action {
 	case "advance":
-		res, err = engine.Advance(ctx, s.store, id)
+		res, err = engine.Advance(ctx, s.store, id, body.ExpectedCurrentID)
 	case "finish":
-		res, err = engine.Finish(ctx, s.store, id)
+		res, err = engine.Finish(ctx, s.store, id, body.ExpectedCurrentID)
 	case "revert":
-		res, err = engine.Revert(ctx, s.store, id)
+		res, err = engine.Revert(ctx, s.store, id, body.ExpectedCurrentID)
 	default:
 		writeErr(w, 404, "unknown action")
 		return
 	}
 	if err != nil {
+		if errors.Is(err, engine.ErrStaleView) {
+			writeErr(w, 409, err.Error())
+			return
+		}
 		if errors.Is(err, engine.ErrNoNextActivity) ||
 			errors.Is(err, engine.ErrNoCurrentActivity) ||
 			errors.Is(err, engine.ErrNothingToRevert) {
@@ -153,7 +165,14 @@ func (s *Server) handleRoomAction(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCompetitions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if q := r.URL.Query().Get("q"); q != "" {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+
+	// Dev/LAN mode (no WCA identity): fall back to the public search.
+	if !s.wca.Configured() {
+		if q == "" {
+			writeJSON(w, 200, map[string]any{"competitions": []any{}})
+			return
+		}
 		comps, err := s.wca.SearchCompetitions(ctx, q)
 		if err != nil {
 			writeJSON(w, 502, map[string]any{"error": err.Error()})
@@ -162,15 +181,26 @@ func (s *Server) handleCompetitions(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"competitions": comps})
 		return
 	}
+
 	sess, ok := s.sess(r)
 	if !ok {
-		writeErr(w, 401, "not logged in")
+		writeErr(w, 401, "log in with WCA")
 		return
 	}
-	comps, err := s.wca.ManagedCompetitions(ctx, sess.Token)
+	comps, err := s.wca.MyDelegatedCompetitions(ctx, sess.Token, sess.User.ID)
 	if err != nil {
-		writeJSON(w, 502, map[string]any{"error": err.Error(), "fallback": "search"})
+		writeJSON(w, 502, map[string]any{"error": err.Error()})
 		return
+	}
+	if q != "" {
+		ql := strings.ToLower(q)
+		kept := comps[:0]
+		for _, c := range comps {
+			if strings.Contains(strings.ToLower(c.Name), ql) || strings.Contains(strings.ToLower(c.ID), ql) {
+				kept = append(kept, c)
+			}
+		}
+		comps = kept
 	}
 	writeJSON(w, 200, map[string]any{"competitions": comps})
 }
@@ -180,12 +210,7 @@ func (s *Server) handleCompetitions(w http.ResponseWriter, r *http.Request) {
 var validCompID = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
-	if s.wca.Configured() {
-		if _, ok := s.sess(r); !ok {
-			writeErr(w, 401, "log in with WCA first")
-			return
-		}
-	}
+	// (auth is handled by requireAuth middleware)
 	var body struct {
 		CompetitionID string `json:"competition_id"`
 	}
@@ -195,18 +220,47 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+
+	// Live footgun guard: /api/setup TRUNCATEs everything. Refuse if the
+	// current competition is underway (any activity not 'pending') unless
+	// ?force=true.
+	if r.URL.Query().Get("force") != "true" {
+		if acts, err := s.store.AllActivities(ctx); err == nil {
+			for _, a := range acts {
+				if a.Status != "pending" {
+					writeErr(w, 409, "a competition is already in progress — retry with force to replace it")
+					return
+				}
+			}
+		}
+	}
+
 	data, err := s.wca.FetchPublicWCIF(ctx, body.CompetitionID)
 	if err != nil {
 		writeErr(w, 502, err.Error())
 		return
 	}
+	ing, err := seed.Parse(data)
+	if err != nil {
+		writeErr(w, 422, "could not ingest schedule: "+err.Error())
+		return
+	}
+
+	// Only a (trainee-)delegate of the competition being loaded may load it.
+	if s.wca.Configured() {
+		sess, _ := s.sess(r)
+		if !s.isDelegate(sess, ing.OperatorWCAUserIDs) {
+			writeErr(w, 403, "you are not listed as a delegate of "+ing.CompetitionID)
+			return
+		}
+	}
+
 	path, err := seed.Cache(s.cfg.CacheDir, body.CompetitionID, data)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	ing, err := seed.Apply(ctx, s.store, data, path)
-	if err != nil {
+	if err := seed.ApplyIngested(ctx, s.store, ing, path); err != nil {
 		writeErr(w, 422, "could not ingest schedule: "+err.Error())
 		return
 	}

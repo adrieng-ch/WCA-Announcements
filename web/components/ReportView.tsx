@@ -17,6 +17,16 @@ function num(v: number | null, unit = "") {
   return v === null || v === undefined ? <span className="text-neutral-500">—</span> : `${v}${unit}`;
 }
 
+function signed(v: number, unit = "m"): string {
+  return `${v > 0 ? "+" : ""}${v}${unit}`;
+}
+
+/** "Day 2 · 09:15" — day omitted when it matches the planned day */
+function dayTime(day: number, hm: string | null, refDay = 0): string {
+  if (!hm) return "";
+  return day && day !== refDay ? `Day ${day} · ${hm}` : hm;
+}
+
 export function ReportView() {
   const [rep, setRep] = useState<Report | null>(null);
   const [err, setErr] = useState("");
@@ -46,13 +56,25 @@ export function ReportView() {
           generated {rep.generated_at.replace("T", " ").replace(/\..*/, "")} UTC · times in {rep.timezone || "venue tz"}
         </span>
         <span className="flex-1" />
-        <a href="/api/report.csv" className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400">
+        <button
+          onClick={() => window.print()}
+          className="print:hidden rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
+        >
+          Print / PDF
+        </button>
+        <a
+          href="/api/report.csv"
+          className="print:hidden rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
+        >
           Download CSV
         </a>
-        <a href="/api/log.csv" className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400">
+        <a
+          href="/api/log.csv"
+          className="print:hidden rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
+        >
           Operator log CSV
         </a>
-        <Link href="/admin" className="text-sm text-blue-600 dark:text-blue-400">
+        <Link href="/admin" className="print:hidden text-sm text-blue-600 dark:text-blue-400">
           Console
         </Link>
       </header>
@@ -73,19 +95,19 @@ export function ReportView() {
 
         <div className="mb-5 flex flex-wrap gap-3">
           <Tile k="Activities run" v={`${o.ran} / ${o.activities}`} sub={o.not_run ? `${o.not_run} skipped` : ""} />
-          <Tile k="Mean start delay" v={o.start_delta ? `${o.start_delta.mean_min > 0 ? "+" : ""}${o.start_delta.mean_min}m` : "—"} />
-          <Tile k="Median start delay" v={o.start_delta ? `${o.start_delta.median_min > 0 ? "+" : ""}${o.start_delta.median_min}m` : "—"} />
-          {slip && <Tile k="Biggest slip" v={`+${slip.started_late_min}m`} sub={`${slip.name} · ${slip.room}`} />}
+          <Tile k="Mean start delay" v={o.start_delta ? signed(o.start_delta.mean_min) : "—"} />
+          <Tile k="Median start delay" v={o.start_delta ? signed(o.start_delta.median_min) : "—"} />
+          {slip && <Tile k="Biggest slip" v={signed(slip.started_late_min)} sub={`${slip.name} · ${slip.room}`} />}
         </div>
 
         {rep.rooms.map((rm) => {
           const sd = rm.start_delta;
           const meta = [
             `ran ${rm.ran}/${rm.activities}`,
-            sd ? `mean start ${sd.mean_min > 0 ? "+" : ""}${sd.mean_min}m` : "",
-            sd ? `worst +${sd.max_min}m` : "",
+            sd ? `mean start ${signed(sd.mean_min)}` : "",
+            sd ? `worst ${signed(sd.max_min)}` : "",
             rm.actual_window_min != null && rm.planned_window_min != null
-              ? `ran ${Math.round(rm.actual_window_min - rm.planned_window_min)}m vs plan`
+              ? `ran ${signed(Math.round(rm.actual_window_min - rm.planned_window_min))} vs plan`
               : "",
           ]
             .filter(Boolean)
@@ -96,20 +118,20 @@ export function ReportView() {
                 <span>{rm.room}</span>
                 <span className="text-[12.5px] font-normal text-neutral-500">{meta}</span>
               </h2>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px] text-[13px]">
+              <div className="overflow-x-auto print:overflow-visible">
+                <table className="w-full min-w-[560px] border-collapse text-[13px] print:min-w-0">
                   <thead>
-                    <tr className="text-[11px] uppercase tracking-wide text-neutral-400">
+                    <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-wide text-neutral-400 dark:border-neutral-800">
                       <Th>Activity</Th>
                       <Th>Planned start</Th>
                       <Th>Actual start</Th>
                       <Th right>Δ start</Th>
-                      <Th right>Plan dur</Th>
-                      <Th right>Actual dur</Th>
+                      <Th right cls="print:hidden">Plan dur</Th>
+                      <Th right cls="print:hidden">Actual dur</Th>
                       <Th right>Δ dur</Th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
                     {(byRoom.get(rm.room) ?? []).map((a, i) => (
                       <tr key={i} className={a.ran ? "" : "text-neutral-400"}>
                         <Td>
@@ -117,13 +139,13 @@ export function ReportView() {
                           {a.group_number != null && <span className="ml-1 text-neutral-500">G{a.group_number}</span>}
                           {!a.ran && " — not run"}
                         </Td>
-                        <Td>{a.scheduled_start_local}</Td>
-                        <Td>{a.actual_start_local ?? <span className="text-neutral-500">—</span>}</Td>
+                        <Td>{`Day ${a.day_number} · ${a.scheduled_start_hm}`}</Td>
+                        <Td>{a.actual_start_hm ? dayTime(a.actual_start_day, a.actual_start_hm, a.day_number) : <span className="text-neutral-500">—</span>}</Td>
                         <Td right>
                           <Delta v={a.start_delta_min} />
                         </Td>
-                        <Td right>{num(a.planned_duration_min, "m")}</Td>
-                        <Td right>{num(a.actual_duration_min, "m")}</Td>
+                        <Td right cls="print:hidden">{num(a.planned_duration_min, "m")}</Td>
+                        <Td right cls="print:hidden">{num(a.actual_duration_min, "m")}</Td>
                         <Td right>
                           <Delta v={a.duration_delta_min} />
                         </Td>
@@ -140,20 +162,20 @@ export function ReportView() {
           <summary className="cursor-pointer text-sm text-blue-600 dark:text-blue-400">
             Operator log ({rep.operator_log.length} advance/finish/revert actions)
           </summary>
-          <section className="mt-2 overflow-x-auto rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900">
-            <table className="w-full min-w-[560px] text-[13px]">
+          <section className="mt-2 overflow-x-auto rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900 print:overflow-visible">
+            <table className="w-full min-w-[560px] border-collapse text-[13px] print:min-w-0">
               <thead>
-                <tr className="text-[11px] uppercase tracking-wide text-neutral-400">
+                <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-wide text-neutral-400 dark:border-neutral-800">
                   <Th>Time</Th>
                   <Th>Room</Th>
                   <Th>Action</Th>
                   <Th>Activity</Th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
                 {rep.operator_log.map((e, i) => (
                   <tr key={i}>
-                    <Td>{e.occurred_at_local || e.occurred_at_utc}</Td>
+                    <Td>{e.occurred_at_day ? `Day ${e.occurred_at_day} · ${e.occurred_at_hm}` : e.occurred_at_local}</Td>
                     <Td>{e.room}</Td>
                     <Td>{e.action}</Td>
                     <Td>{e.name}</Td>
@@ -179,9 +201,21 @@ function Tile({ k, v, sub }: { k: string; v: string; sub?: string }) {
   );
 }
 
-function Th({ children, right }: { children: React.ReactNode; right?: boolean }) {
-  return <th className={`whitespace-nowrap border-b border-neutral-200 px-3 py-1.5 font-semibold dark:border-neutral-800 ${right ? "text-right" : "text-left"}`}>{children}</th>;
+function Th({ children, right, cls = "" }: { children: React.ReactNode; right?: boolean; cls?: string }) {
+  return (
+    <th
+      className={`whitespace-nowrap px-3 py-1.5 font-semibold print:px-1.5 ${right ? "text-right" : "text-left"} ${cls}`}
+    >
+      {children}
+    </th>
+  );
 }
-function Td({ children, right }: { children: React.ReactNode; right?: boolean }) {
-  return <td className={`whitespace-nowrap border-b border-neutral-200 px-3 py-1.5 dark:border-neutral-800 ${right ? "text-right tabular-nums" : "text-left"}`}>{children}</td>;
+function Td({ children, right, cls = "" }: { children: React.ReactNode; right?: boolean; cls?: string }) {
+  return (
+    <td
+      className={`whitespace-nowrap px-3 py-1.5 print:px-1.5 print:py-0.5 ${right ? "text-right tabular-nums" : "text-left"} ${cls}`}
+    >
+      {children}
+    </td>
+  );
 }

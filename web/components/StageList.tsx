@@ -4,11 +4,16 @@ import Link from "next/link";
 import { useLiveState } from "@/lib/useLiveState";
 
 export function StageList() {
-  const { state } = useLiveState();
+  const { state, status } = useLiveState();
   const rooms = state?.rooms ?? [];
 
   return (
     <main className="mx-auto max-w-2xl px-5 py-16">
+      {status !== "live" && (
+        <div className="mb-4 rounded-lg bg-amber-100 px-3 py-1.5 text-xs text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+          Reconnecting to the live feed…
+        </div>
+      )}
       <h1 className="text-xl font-bold">{state?.competition_id ?? "Live announcements"}</h1>
       <p className="mt-1 text-sm text-neutral-500">
         {rooms.length
