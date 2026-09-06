@@ -15,6 +15,7 @@ import (
 // ---- report DTOs ----
 
 type ReportActivity struct {
+	ActivityID          int64   `json:"activity_id"`
 	Room                string  `json:"room"`
 	ActivityCode        string  `json:"activity_code"`
 	Name                string  `json:"name"`
@@ -221,7 +222,8 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 			actualDay = dayOf(*as)
 		}
 		acts = append(acts, ReportActivity{
-			Room: a.RoomName, ActivityCode: a.ActivityCode, Name: a.Name,
+			ActivityID: a.ID,
+			Room:       a.RoomName, ActivityCode: a.ActivityCode, Name: a.Name,
 			RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: roundNameOf(a),
 			IsRound: a.IsRound, Status: a.Status, Ran: as != nil, StillRunning: stillRunning,
 			ScheduledStartUTC: iso(ss), ScheduledEndUTC: iso(se),
@@ -423,7 +425,7 @@ func s2s(v *string) string {
 }
 
 var reportCSVCols = []string{
-	"room", "day", "activity_code", "name", "round_code", "group_number", "is_round", "status",
+	"activity_id", "room", "day", "activity_code", "name", "round_code", "group_number", "is_round", "status",
 	"scheduled_start_local", "actual_start_local", "start_delta_min",
 	"scheduled_end_local", "actual_end_local", "end_delta_min",
 	"planned_duration_min", "actual_duration_min", "duration_delta_min",
@@ -444,7 +446,7 @@ func ReportCSV(ctx context.Context, s store.Store, at time.Time) (string, error)
 			grp = itoa(int(*a.GroupNumber))
 		}
 		_ = w.Write([]string{
-			a.Room, itoa(a.DayNumber), a.ActivityCode, a.Name, s2s(a.RoundCode), grp, strconv.FormatBool(a.IsRound), a.Status,
+			strconv.FormatInt(a.ActivityID, 10), a.Room, itoa(a.DayNumber), a.ActivityCode, a.Name, s2s(a.RoundCode), grp, strconv.FormatBool(a.IsRound), a.Status,
 			a.ScheduledStartLocal, s2s(a.ActualStartLocal), f2s(a.StartDeltaMin),
 			a.ScheduledEndLocal, s2s(a.ActualEndLocal), f2s(a.EndDeltaMin),
 			f2s(a.PlannedDurationMin), f2s(a.ActualDurationMin), f2s(a.DurationDeltaMin),

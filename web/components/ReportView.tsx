@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { getReport } from "@/lib/api";
-import { deltaLabel } from "@/lib/format";
-import type { Report, ReportActivity } from "@/lib/types";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import { adjustTimes, getReport, getSession } from "@/lib/api";
+import { deltaLabel, fromDatetimeLocal, toDatetimeLocal } from "@/lib/format";
+import type { Report, ReportActivity, Session } from "@/lib/types";
 
 const deltaCls = { late: "text-red-600 dark:text-red-400 font-semibold", early: "text-emerald-600 dark:text-emerald-400", flat: "text-neutral-500" };
 
@@ -30,12 +30,22 @@ function dayTime(day: number, hm: string | null, refDay = 0): string {
 export function ReportView() {
   const [rep, setRep] = useState<Report | null>(null);
   const [err, setErr] = useState("");
+  const [session, setSession] = useState<Session | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setRep(await getReport());
+    } catch (e) {
+      setErr(String(e));
+    }
+  }, []);
 
   useEffect(() => {
-    getReport()
-      .then(setRep)
-      .catch((e) => setErr(String(e)));
-  }, []);
+    void load();
+    getSession().then(setSession).catch(() => {});
+  }, [load]);
+
+  const canEdit = session?.is_operator !== false;
 
   if (err) return <div className="p-8 text-sm text-red-600">Could not load report: {err}</div>;
   if (!rep) return <div className="p-8 text-sm text-neutral-500">Loading…</div>;
@@ -131,27 +141,7 @@ export function ReportView() {
                       <Th right>Δ dur</Th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
-                    {(byRoom.get(rm.room) ?? []).map((a, i) => (
-                      <tr key={i} className={a.ran ? "" : "text-neutral-400"}>
-                        <Td>
-                          {a.group_number != null ? a.round_name : a.name}
-                          {a.group_number != null && <span className="ml-1 text-neutral-500">G{a.group_number}</span>}
-                          {!a.ran && " — not run"}
-                        </Td>
-                        <Td>{`Day ${a.day_number} · ${a.scheduled_start_hm}`}</Td>
-                        <Td>{a.actual_start_hm ? dayTime(a.actual_start_day, a.actual_start_hm, a.day_number) : <span className="text-neutral-500">—</span>}</Td>
-                        <Td right>
-                          <Delta v={a.start_delta_min} />
-                        </Td>
-                        <Td right cls="print:hidden">{num(a.planned_duration_min, "m")}</Td>
-                        <Td right cls="print:hidden">{num(a.actual_duration_min, "m")}</Td>
-                        <Td right>
-                          <Delta v={a.duration_delta_min} />
-                        </Td>
-                      </tr>
-                    ))}
-                  </tbody>
+                  <ActivityRows activities={byRoom.get(rm.room) ?? []} canEdit={canEdit} onSaved={load} />
                 </table>
               </div>
             </section>
@@ -187,6 +177,125 @@ export function ReportView() {
         </details>
       </main>
     </div>
+  );
+}
+
+function ActivityRows({
+  activities,
+  canEdit,
+  onSaved,
+}: {
+  activities: ReportActivity[];
+  canEdit: boolean;
+  onSaved: () => Promise<void> | void;
+}) {
+  const [editing, setEditing] = useState<number | null>(null);
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [rowErr, setRowErr] = useState("");
+
+  const open = (a: ReportActivity) => {
+    setEditing(a.activity_id);
+    setStart(a.actual_start_utc ? toDatetimeLocal(a.actual_start_utc) : "");
+    setEnd(a.actual_end_utc ? toDatetimeLocal(a.actual_end_utc) : "");
+    setRowErr("");
+  };
+
+  const save = async (a: ReportActivity) => {
+    setBusy(true);
+    setRowErr("");
+    try {
+      await adjustTimes(
+        a.activity_id,
+        start ? fromDatetimeLocal(start) : null,
+        a.status === "done" && end ? fromDatetimeLocal(end) : null,
+      );
+      setEditing(null);
+      await onSaved();
+    } catch (e) {
+      setRowErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const inputCls =
+    "rounded border border-neutral-300 bg-white px-1 py-0.5 dark:border-neutral-600 dark:bg-neutral-800";
+
+  return (
+    <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
+      {activities.map((a) => (
+        <Fragment key={a.activity_id}>
+          <tr className={a.ran ? "" : "text-neutral-400"}>
+            <Td>
+              {a.group_number != null ? a.round_name : a.name}
+              {a.group_number != null && <span className="ml-1 text-neutral-500">G{a.group_number}</span>}
+              {!a.ran && " — not run"}
+            </Td>
+            <Td>{`Day ${a.day_number} · ${a.scheduled_start_hm}`}</Td>
+            <Td>
+              {a.actual_start_hm ? (
+                dayTime(a.actual_start_day, a.actual_start_hm, a.day_number)
+              ) : (
+                <span className="text-neutral-500">—</span>
+              )}
+              {canEdit && a.ran && editing !== a.activity_id && (
+                <button
+                  onClick={() => open(a)}
+                  className="ml-1.5 text-blue-600 print:hidden dark:text-blue-400"
+                  title="correct the recorded times"
+                >
+                  adjust
+                </button>
+              )}
+            </Td>
+            <Td right>
+              <Delta v={a.start_delta_min} />
+            </Td>
+            <Td right cls="print:hidden">
+              {num(a.planned_duration_min, "m")}
+            </Td>
+            <Td right cls="print:hidden">
+              {num(a.actual_duration_min, "m")}
+            </Td>
+            <Td right>
+              <Delta v={a.duration_delta_min} />
+            </Td>
+          </tr>
+          {editing === a.activity_id && (
+            <tr className="print:hidden">
+              <td colSpan={7} className="bg-neutral-50 px-3 py-2 dark:bg-neutral-800/50">
+                <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                  <label className="flex items-center gap-1">
+                    start
+                    <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} className={inputCls} />
+                  </label>
+                  {a.status === "done" && (
+                    <label className="flex items-center gap-1">
+                      end
+                      <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} className={inputCls} />
+                    </label>
+                  )}
+                  <button
+                    onClick={() => void save(a)}
+                    disabled={busy}
+                    className="font-semibold text-blue-600 disabled:opacity-50 dark:text-blue-400"
+                  >
+                    {busy ? "saving…" : "save"}
+                  </button>
+                  <button onClick={() => setEditing(null)} className="text-neutral-500">
+                    cancel
+                  </button>
+                  <span className="text-neutral-400">(your device&apos;s time zone)</span>
+                  {rowErr && <span className="text-red-600">{rowErr}</span>}
+                </div>
+              </td>
+            </tr>
+          )}
+        </Fragment>
+      ))}
+    </tbody>
   );
 }
 

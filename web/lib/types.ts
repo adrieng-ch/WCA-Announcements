@@ -79,6 +79,7 @@ export interface Stats {
 }
 
 export interface ReportActivity {
+  activity_id: number;
   room: string;
   activity_code: string;
   name: string;
@@ -93,6 +94,8 @@ export interface ReportActivity {
   actual_start_local: string | null;
   scheduled_end_local: string;
   actual_end_local: string | null;
+  actual_start_utc: string | null;
+  actual_end_utc: string | null;
   day_number: number;
   scheduled_start_hm: string;
   actual_start_day: number;

@@ -1,10 +1,19 @@
 SHELL := /bin/bash
 DATABASE_URL ?= postgres://wca:wca@localhost:5432/wca?sslmode=disable
 
-.PHONY: db api web dev test sqlc build
+.PHONY: db api web dev test sqlc build up down logs
 
 db: ## start local Postgres
 	docker compose up -d db
+
+up: ## build + run the whole stack in containers (db + api + web)
+	docker compose --profile full up --build -d
+
+down: ## stop the containerised stack
+	docker compose --profile full down
+
+logs: ## tail the containerised api + web
+	docker compose --profile full logs -f api web
 
 api: ## run the Go API (needs Postgres up)
 	cd api && DATABASE_URL="$(DATABASE_URL)" go run ./cmd/server

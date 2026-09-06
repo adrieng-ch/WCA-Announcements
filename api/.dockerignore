@@ -1,0 +1,7 @@
+.git
+.envrc
+.env
+*.env
+bin/
+/server
+wcif_cache/
