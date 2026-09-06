@@ -52,6 +52,19 @@ type RoomView struct {
 	Counts        Counts         `json:"counts"`
 	CanRevert     bool           `json:"can_revert"`
 	SiblingStatus *SiblingStatus `json:"sibling_status"`
+	// competitor/scrambler/runner lists for the current activity; nil if none
+	Assignments *Assignments `json:"assignments"`
+}
+
+type Assignee struct {
+	Name    string `json:"name"`
+	Station *int32 `json:"station"`
+}
+
+type Assignments struct {
+	Competitors []Assignee `json:"competitors"`
+	Scramblers  []Assignee `json:"scramblers"`
+	Runners     []Assignee `json:"runners"`
 }
 
 type Counts struct {
@@ -173,10 +186,38 @@ func RoomViewOf(ctx context.Context, s store.Store, roomID int64, lookahead int)
 	if err != nil {
 		return nil, err
 	}
+	var asg *Assignments
+	if cur != nil {
+		asg, err = assignmentsOf(ctx, s, cur.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &RoomView{
 		RoomID: room.ID, RoomName: room.Name, Current: curDTO, NextUp: nextUp,
 		Counts: Counts{Done: done, Pending: pending}, CanRevert: cur != nil, SiblingStatus: ss,
+		Assignments: asg,
 	}, nil
+}
+
+func assignmentsOf(ctx context.Context, s store.Store, activityID int64) (*Assignments, error) {
+	rows, err := s.AssignmentsForActivity(ctx, activityID)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	a := &Assignments{Competitors: []Assignee{}, Scramblers: []Assignee{}, Runners: []Assignee{}}
+	for _, r := range rows {
+		e := Assignee{Name: r.PersonName, Station: r.Station}
+		switch r.Role {
+		case "competitor":
+			a.Competitors = append(a.Competitors, e)
+		case "scrambler":
+			a.Scramblers = append(a.Scramblers, e)
+		case "runner":
+			a.Runners = append(a.Runners, e)
+		}
+	}
+	return a, nil
 }
 
 func FullStateOf(ctx context.Context, s store.Store, lookahead int) (*FullState, error) {

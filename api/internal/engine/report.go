@@ -293,7 +293,7 @@ func roomSummaries(acts []ReportActivity, loc *time.Location) []RoomSummary {
 	}
 	sort.Strings(order)
 
-	var out []RoomSummary
+	out := []RoomSummary{} // non-nil so JSON is [] not null when there are no activities
 	for _, room := range order {
 		var rows, ran []ReportActivity
 		for _, a := range acts {

@@ -94,6 +94,36 @@ const Card = function Card({
     void doAction("revert");
   };
 
+  // Whole stage is finished for the day: drop the controls, keep only an undo.
+  if (!r.current && r.counts.pending === 0 && total > 0) {
+    return (
+      <div
+        ref={cardRef}
+        className="flex scroll-mt-20 flex-col gap-1.5 rounded-xl border border-neutral-200 border-l-4 border-l-emerald-500 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+      >
+        <h2 className="flex items-baseline justify-between gap-2.5 text-[15px] font-semibold">
+          <span className="text-neutral-500 dark:text-neutral-400">{r.room_name}</span>
+          <span className="text-xs font-normal text-emerald-600 dark:text-emerald-500">✓ complete</span>
+        </h2>
+        <div className="text-[12.5px] text-neutral-400">All {total} activities run.</div>
+        {!readOnly && r.can_revert && (
+          <button
+            onClick={revertClick}
+            disabled={pending !== null}
+            className={`mt-1 self-start rounded-md border px-2 py-1 text-[12px] font-semibold disabled:opacity-40 ${
+              armed
+                ? "border-red-400 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400"
+                : "border-neutral-300 text-neutral-500 dark:border-neutral-600 dark:text-neutral-400"
+            }`}
+          >
+            {pending === "revert" ? "…" : armed ? "Confirm undo" : "Undo last"}
+          </button>
+        )}
+        {err && <div className="text-xs text-red-600">{err}</div>}
+      </div>
+    );
+  }
+
   // NOW line
   let nowNode: React.ReactNode = <span className="font-normal text-neutral-400">— not started —</span>;
   if (r.current) {
@@ -103,7 +133,8 @@ const Card = function Card({
     if (!a.actual_start) {
       nowNode = (
         <>
-          <span className="font-semibold">{name}</span> {grp} <span className="text-neutral-500">not marked started</span>
+          <span className="text-[15px] font-semibold leading-tight">{name}</span> {grp}{" "}
+          <span className="text-neutral-500">not marked started</span>
         </>
       );
     } else {
@@ -113,10 +144,14 @@ const Card = function Card({
         if (late >= 1.5) tag = <Tag tone="warn">{human(late)} late</Tag>;
         else if (late <= -1.5) tag = <Tag tone="ok">{human(late)} early</Tag>;
       }
+      const plannedMin = (new Date(a.scheduled_end).getTime() - new Date(a.scheduled_start).getTime()) / 60000;
+      const overMin = minsSince(a.actual_start) - plannedMin;
+      const overtime = plannedMin > 0 && overMin > 10 ? <Tag tone="warn">over by {human(overMin)}</Tag> : null;
       nowNode = (
         <>
-          <span className="font-semibold">{name}</span> {grp}
+          <span className="text-[15px] font-semibold leading-tight">{name}</span> {grp}
           {tag}
+          {overtime}
           {editStart != null ? (
             <div className="mt-1 flex items-center gap-2 text-[12.5px]">
               <input
@@ -182,7 +217,7 @@ const Card = function Card({
   return (
     <div
       ref={cardRef}
-      className={`flex scroll-mt-20 flex-col gap-2.5 rounded-xl border border-neutral-300 border-l-4 bg-white p-4 dark:border-neutral-700 dark:bg-neutral-900 ${railClass[urgency(r)]}`}
+      className={`flex scroll-mt-20 flex-col gap-2.5 rounded-xl border border-neutral-300 border-l-4 bg-white p-4 transition-shadow focus-within:ring-2 focus-within:ring-blue-500/40 dark:border-neutral-700 dark:bg-neutral-900 ${railClass[urgency(r)]}`}
     >
       <h2 className="flex items-baseline justify-between gap-2.5 text-[15px] font-semibold">
         <span>{r.room_name}</span>
@@ -299,12 +334,32 @@ export function AdminConsole() {
   const notDelegate = session?.logged_in && session.is_operator === false;
   const readOnly = Boolean(needsLogin || notDelegate);
 
+  // Average start-time drift across stages with a round in progress.
+  const drift = (() => {
+    const late = (state?.rooms ?? [])
+      .filter((r) => r.current?.actual_start)
+      .map((r) => startedLateMin(r.current!))
+      .filter((m) => Math.abs(m) <= 240);
+    if (!late.length) return null;
+    const avg = late.reduce((a, b) => a + b, 0) / late.length;
+    if (Math.abs(avg) < 5) return { text: "on schedule", cls: "text-neutral-500" };
+    return {
+      text: `${human(avg)} ${avg > 0 ? "behind" : "ahead"}`,
+      cls: avg > 0 ? "text-amber-600 dark:text-amber-500" : "text-emerald-600 dark:text-emerald-500",
+    };
+  })();
+
   return (
     <div>
       <header className="sticky top-0 z-10 flex flex-wrap items-center gap-4 border-b border-neutral-300 bg-white px-5 py-3 dark:border-neutral-700 dark:bg-neutral-900">
         <h1 className="text-[15px] font-semibold">{(state?.competition_id ?? "Organizer") + " — organizer console"}</h1>
         <span className="flex-1" />
         <span className="tabular-nums text-sm text-neutral-500">{clock}</span>
+        {drift && (
+          <span className={`text-xs ${drift.cls}`} title="average start-time drift across stages currently running a round">
+            {drift.text}
+          </span>
+        )}
         <span className={`inline-flex items-center gap-1.5 text-xs ${status === "live" ? "text-emerald-600" : "text-amber-600"}`}>
           <span className={`h-1.5 w-1.5 rounded-full ${status === "live" ? "bg-emerald-500" : "animate-pulse bg-amber-500"}`} />
           {status === "live" ? "live" : "reconnecting"}

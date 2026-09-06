@@ -84,6 +84,15 @@ type RoomSchedule struct {
 	Activities []ScheduledActivity // sorted by StartUTC, groups flattened in
 }
 
+// Assignment is one person's role in one activity (competitor / scrambler /
+// runner only -- judges and other staff are dropped at ingest).
+type Assignment struct {
+	ActivityID int64
+	PersonName string
+	Role       string // "competitor" | "scrambler" | "runner"
+	Station    *int
+}
+
 type Ingested struct {
 	CompetitionID string
 	Timezone      string // IANA
@@ -91,6 +100,8 @@ type Ingested struct {
 	// WCA user ids of the competition's delegates / trainee-delegates (NOT
 	// organizers), from persons[].roles. Gates the operator controls.
 	OperatorWCAUserIDs []int64
+	// Who is competing / scrambling / running in each activity.
+	Assignments []Assignment
 }
 
 // ---- raw WCIF JSON ----
@@ -107,8 +118,14 @@ type rawActivity struct {
 type rawWCIF struct {
 	ID      string `json:"id"`
 	Persons []struct {
-		WcaUserID int64    `json:"wcaUserId"`
-		Roles     []string `json:"roles"`
+		Name        string   `json:"name"`
+		WcaUserID   int64    `json:"wcaUserId"`
+		Roles       []string `json:"roles"`
+		Assignments []struct {
+			ActivityID     int64  `json:"activityId"`
+			AssignmentCode string `json:"assignmentCode"`
+			StationNumber  *int   `json:"stationNumber"`
+		} `json:"assignments"`
 	} `json:"persons"`
 	Schedule struct {
 		Venues []struct {
@@ -130,6 +147,20 @@ func isOperatorRole(role string) bool {
 		return true
 	}
 	return false
+}
+
+// displayRole maps a WCIF assignmentCode to the role the displays show, or ""
+// to drop it (judges, data-entry, announcers, ...).
+func displayRole(code string) string {
+	switch code {
+	case "competitor":
+		return "competitor"
+	case "staff-scrambler":
+		return "scrambler"
+	case "staff-runner":
+		return "runner"
+	}
+	return ""
 }
 
 func parseTime(s string) (time.Time, error) {
@@ -217,6 +248,18 @@ func Load(r io.Reader) (*Ingested, error) {
 				ing.OperatorWCAUserIDs = append(ing.OperatorWCAUserIDs, p.WcaUserID)
 				break
 			}
+		}
+	}
+
+	for _, p := range w.Persons {
+		for _, a := range p.Assignments {
+			role := displayRole(a.AssignmentCode)
+			if role == "" || p.Name == "" {
+				continue
+			}
+			ing.Assignments = append(ing.Assignments, Assignment{
+				ActivityID: a.ActivityID, PersonName: p.Name, Role: role, Station: a.StationNumber,
+			})
 		}
 	}
 

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLiveState } from "@/lib/useLiveState";
 import { fmtDay, fmtHM, human, minsSince, nowClock, soon, startedLateMin } from "@/lib/format";
+import type { Assignments as AssignmentData } from "@/lib/types";
 
 // TV / projector view for one stage. Dark, large type, one accent.
 export function StageDisplay({ roomId }: { roomId: number }) {
@@ -75,7 +76,7 @@ export function StageDisplay({ roomId }: { roomId: number }) {
         </span>
       </header>
 
-      <main className="flex w-full flex-col justify-center gap-[6vh] self-center px-[6vw]">
+      <main className="flex w-full flex-col justify-center gap-[5vh] self-center overflow-y-auto px-[6vw] py-[3vh]">
         <section>
           <div className="mb-2 text-[0.68em] uppercase tracking-[0.3em] text-neutral-500">
             {room?.current?.is_round ? "On stage now" : "Now"}
@@ -93,6 +94,8 @@ export function StageDisplay({ roomId }: { roomId: number }) {
             </div>
           )}
         </section>
+
+        <Assignments a={room?.assignments ?? null} />
 
         <section>
           <div className="mb-2 text-[0.68em] uppercase tracking-[0.3em] text-neutral-500">Coming up</div>
@@ -126,5 +129,48 @@ export function StageDisplay({ roomId }: { roomId: number }) {
         {footer?.text ?? ""}
       </footer>
     </div>
+  );
+}
+
+// Who's on this group right now: competitors (with station numbers) plus the
+// scramble/run crew. Judges are dropped server-side. Renders nothing when the
+// current activity carries no assignments (round-granularity schedules).
+function Assignments({ a }: { a: AssignmentData | null }) {
+  if (!a) return null;
+  const { competitors, scramblers, runners } = a;
+  if (competitors.length + scramblers.length + runners.length === 0) return null;
+
+  const crew = (label: string, people: { name: string }[]) =>
+    people.length === 0 ? null : (
+      <span>
+        <span className="mr-2 text-[0.82em] uppercase tracking-[0.2em] text-neutral-600">{label}</span>
+        {people.map((p) => p.name).join(" · ")}
+      </span>
+    );
+
+  return (
+    <section>
+      {competitors.length > 0 && (
+        <>
+          <div className="mb-2 text-[0.68em] uppercase tracking-[0.3em] text-neutral-500">
+            Competitors <span className="ml-1 text-neutral-600">({competitors.length})</span>
+          </div>
+          <div className="flex flex-wrap gap-x-6 gap-y-1.5 text-[clamp(15px,1.7vw,24px)] tabular-nums">
+            {competitors.map((c) => (
+              <span key={c.name} className="whitespace-nowrap">
+                {c.station != null && <span className="mr-1.5 text-neutral-500">{c.station}</span>}
+                {c.name}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+      {(scramblers.length > 0 || runners.length > 0) && (
+        <div className={`flex flex-wrap gap-x-10 gap-y-1 text-[clamp(13px,1.2vw,17px)] text-neutral-400 ${competitors.length > 0 ? "mt-3" : ""}`}>
+          {crew("Scrambling", scramblers)}
+          {crew("Running", runners)}
+        </div>
+      )}
+    </section>
   );
 }

@@ -134,6 +134,77 @@ func TestReconcile(t *testing.T) {
 	}
 }
 
+func TestAssignmentsOnDisplay(t *testing.T) {
+	s := seeded(t)
+	ctx := context.Background()
+
+	// Stage A's first group (333-r1-g1, id 1002) has the fixture assignments.
+	Advance(ctx, s, 1, nil)
+	v, err := RoomViewOf(ctx, s, 1, 3)
+	if err != nil {
+		t.Fatalf("room view: %v", err)
+	}
+	if v.Assignments == nil {
+		t.Fatal("expected assignments for the current group")
+	}
+	if got := names(v.Assignments.Competitors); !eq(got, []string{"Alex Ashby", "Cody Competitor"}) {
+		t.Fatalf("competitors = %v (want Alex station 1, then Cody station 2)", got)
+	}
+	if got := names(v.Assignments.Scramblers); !eq(got, []string{"Blake Bell"}) {
+		t.Fatalf("scramblers = %v", got)
+	}
+	if got := names(v.Assignments.Runners); !eq(got, []string{"Blake Bell"}) {
+		t.Fatalf("runners = %v", got)
+	}
+	// judges are dropped: Alex is a judge on 1002 but must not appear anywhere.
+	for _, list := range [][]Assignee{v.Assignments.Scramblers, v.Assignments.Runners} {
+		for _, a := range list {
+			if a.Name == "Alex Ashby" {
+				t.Fatalf("Alex (judge) leaked into staff lists")
+			}
+		}
+	}
+
+	// A group with no assignments -> nil.
+	Advance(ctx, s, 1, nil) // -> 333-r1-g3 (id 1003, only Cody's scrambler assignment)
+	v, _ = RoomViewOf(ctx, s, 1, 3)
+	if v.Assignments == nil || len(v.Assignments.Scramblers) != 1 || v.Assignments.Scramblers[0].Name != "Cody Competitor" {
+		t.Fatalf("group 1003 should have one scrambler (Cody): %+v", v.Assignments)
+	}
+	if len(v.Assignments.Competitors) != 0 {
+		t.Fatalf("group 1003 has no competitors in the fixture: %+v", v.Assignments.Competitors)
+	}
+
+	// reconcile keeps assignments.
+	if _, err := Reconcile(ctx, s, loadFixture(t), ""); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	rows, _ := s.AssignmentsForActivity(ctx, 1002)
+	if len(rows) != 4 { // Alex+Cody competitor, Blake runner+scrambler
+		t.Fatalf("after reconcile, activity 1002 has %d assignments, want 4", len(rows))
+	}
+}
+
+func names(as []Assignee) []string {
+	out := make([]string, len(as))
+	for i, a := range as {
+		out[i] = a.Name
+	}
+	return out
+}
+
+func eq(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func ptime(t *testing.T, s string) *time.Time {
 	v := mustTime(t, s)
 	return &v

@@ -6,7 +6,27 @@
     { "name": "Dana Delegate", "wcaUserId": 1001, "wcaId": "2015DELE01", "roles": ["delegate"] },
     { "name": "Tam Trainee", "wcaUserId": 1002, "wcaId": "2019TRAI01", "roles": ["trainee-delegate"] },
     { "name": "Ola Organizer", "wcaUserId": 1003, "wcaId": "2018ORGA01", "roles": ["organizer"] },
-    { "name": "Cody Competitor", "wcaUserId": 1004, "wcaId": "2022COMP01", "roles": [] }
+    {
+      "name": "Cody Competitor", "wcaUserId": 1004, "wcaId": "2022COMP01", "roles": [],
+      "assignments": [
+        { "activityId": 1002, "assignmentCode": "competitor", "stationNumber": 2 },
+        { "activityId": 1003, "assignmentCode": "staff-scrambler", "stationNumber": null }
+      ]
+    },
+    {
+      "name": "Alex Ashby", "wcaUserId": 1005, "wcaId": "2023ASHB01", "roles": [],
+      "assignments": [
+        { "activityId": 1002, "assignmentCode": "competitor", "stationNumber": 1 },
+        { "activityId": 1002, "assignmentCode": "staff-judge", "stationNumber": 5 }
+      ]
+    },
+    {
+      "name": "Blake Bell", "wcaUserId": 1006, "wcaId": "2021BELL01", "roles": [],
+      "assignments": [
+        { "activityId": 1002, "assignmentCode": "staff-runner", "stationNumber": null },
+        { "activityId": 1002, "assignmentCode": "staff-scrambler", "stationNumber": null }
+      ]
+    }
   ],
   "events": [],
   "schedule": {

@@ -2,7 +2,7 @@
 -- `sqlc generate` output (pgx/v5). Regenerate with `sqlc generate` from api/.
 
 -- name: Reset :exec
-TRUNCATE rooms, activities, sync_groups, sync_group_rooms, announcements, meta RESTART IDENTITY CASCADE;
+TRUNCATE rooms, activities, sync_groups, sync_group_rooms, announcements, meta, assignments RESTART IDENTITY CASCADE;
 
 -- name: InsertRoom :exec
 INSERT INTO rooms (id, name, color) VALUES ($1, $2, $3);
@@ -128,3 +128,17 @@ DELETE FROM sync_groups;
 -- name: RederiveRoomPointers :exec
 UPDATE rooms r SET current_activity_id =
   (SELECT a.id FROM activities a WHERE a.room_id = r.id AND a.status = 'current' LIMIT 1);
+
+-- ---- assignments (competitor / scrambler / runner per activity) ----
+
+-- name: InsertAssignment :exec
+INSERT INTO assignments (activity_id, person_name, role, station) VALUES ($1, $2, $3, $4)
+ON CONFLICT DO NOTHING;
+
+-- name: ClearAssignments :exec
+DELETE FROM assignments;
+
+-- name: AssignmentsForActivity :many
+SELECT person_name, role, station FROM assignments
+WHERE activity_id = $1
+ORDER BY role, station NULLS LAST, person_name;

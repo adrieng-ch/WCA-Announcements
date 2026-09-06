@@ -166,7 +166,10 @@ func Reconcile(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath 
 			}
 		}
 
-		// sync groups are label-only -- rebuild wholesale
+		// sync groups + assignments are derived -- rebuild wholesale
+		if err := insertAssignments(ctx, tx, ing); err != nil {
+			return err
+		}
 		if err := tx.ClearSyncGroups(ctx); err != nil {
 			return err
 		}

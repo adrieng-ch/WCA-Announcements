@@ -62,6 +62,23 @@ func int32p(p *int) *int32 {
 	return &v
 }
 
+// insertAssignments clears and reloads the competitor/scrambler/runner
+// assignments. They are derived data with no state, so seed and reconcile
+// both rebuild them wholesale.
+func insertAssignments(ctx context.Context, tx store.Store, ing *wcif.Ingested) error {
+	if err := tx.ClearAssignments(ctx); err != nil {
+		return err
+	}
+	for _, a := range ing.Assignments {
+		if err := tx.InsertAssignment(ctx, store.Assignment{
+			ActivityID: a.ActivityID, PersonName: a.PersonName, Role: a.Role, Station: int32p(a.Station),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Seed wipes every table and reloads from a parsed WCIF.
 func Seed(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath string) error {
 	groups, mismatches := wcif.BuildSyncGroups(ing)
@@ -105,6 +122,9 @@ func Seed(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath strin
 					return err
 				}
 			}
+		}
+		if err := insertAssignments(ctx, tx, ing); err != nil {
+			return err
 		}
 		meta := map[string]string{
 			"competition_id":      ing.CompetitionID,

@@ -41,6 +41,14 @@ type SyncGroup struct {
 	ScheduledStart time.Time
 }
 
+// Assignment is one person's competitor/scrambler/runner role in one activity.
+type Assignment struct {
+	ActivityID int64
+	PersonName string
+	Role       string // competitor | scrambler | runner
+	Station    *int32
+}
+
 type LogEntry struct {
 	RoomName     string
 	ActivityCode string
@@ -66,6 +74,8 @@ type Store interface {
 	InsertActivity(ctx context.Context, a Activity) error
 	InsertSyncGroup(ctx context.Context, g SyncGroup) error
 	InsertSyncGroupRoom(ctx context.Context, syncGroupID, roomID int64) error
+	InsertAssignment(ctx context.Context, a Assignment) error
+	ClearAssignments(ctx context.Context) error
 	SetMeta(ctx context.Context, key, value string) error
 
 	// ---- reads ----
@@ -84,6 +94,7 @@ type Store interface {
 	LastAnnouncement(ctx context.Context, roomID int64) (*LastAction, error)
 	AllActivities(ctx context.Context) ([]Activity, error) // ordered by room name, scheduled_start
 	OperatorLog(ctx context.Context) ([]LogEntry, error)
+	AssignmentsForActivity(ctx context.Context, activityID int64) ([]Assignment, error)
 
 	// ---- writes ----
 	SetRoomPointer(ctx context.Context, roomID int64, activityID *int64) error

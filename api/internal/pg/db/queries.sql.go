@@ -641,7 +641,7 @@ func (q *Queries) OtherRoomsInSyncGroup(ctx context.Context, arg OtherRoomsInSyn
 
 const reset = `-- name: Reset :exec
 
-TRUNCATE rooms, activities, sync_groups, sync_group_rooms, announcements, meta RESTART IDENTITY CASCADE
+TRUNCATE rooms, activities, sync_groups, sync_group_rooms, announcements, meta, assignments RESTART IDENTITY CASCADE
 `
 
 // sqlc source. The checked-in internal/pg/db/*.go is hand-maintained to match
@@ -705,4 +705,62 @@ func (q *Queries) SyncGroupID(ctx context.Context, arg SyncGroupIDParams) (int64
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertAssignment = `-- name: InsertAssignment :exec
+INSERT INTO assignments (activity_id, person_name, role, station) VALUES ($1, $2, $3, $4)
+ON CONFLICT DO NOTHING
+`
+
+type InsertAssignmentParams struct {
+	ActivityID int64
+	PersonName string
+	Role       string
+	Station    *int32
+}
+
+func (q *Queries) InsertAssignment(ctx context.Context, arg InsertAssignmentParams) error {
+	_, err := q.db.Exec(ctx, insertAssignment, arg.ActivityID, arg.PersonName, arg.Role, arg.Station)
+	return err
+}
+
+const clearAssignments = `-- name: ClearAssignments :exec
+DELETE FROM assignments
+`
+
+func (q *Queries) ClearAssignments(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, clearAssignments)
+	return err
+}
+
+const assignmentsForActivity = `-- name: AssignmentsForActivity :many
+SELECT person_name, role, station FROM assignments
+WHERE activity_id = $1
+ORDER BY role, station NULLS LAST, person_name
+`
+
+type AssignmentsForActivityRow struct {
+	PersonName string
+	Role       string
+	Station    *int32
+}
+
+func (q *Queries) AssignmentsForActivity(ctx context.Context, activityID int64) ([]AssignmentsForActivityRow, error) {
+	rows, err := q.db.Query(ctx, assignmentsForActivity, activityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssignmentsForActivityRow
+	for rows.Next() {
+		var i AssignmentsForActivityRow
+		if err := rows.Scan(&i.PersonName, &i.Role, &i.Station); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

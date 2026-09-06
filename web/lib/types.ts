@@ -27,6 +27,17 @@ export interface SiblingStatus {
   waiting_on: string[];
 }
 
+export interface Assignee {
+  name: string;
+  station: number | null;
+}
+
+export interface Assignments {
+  competitors: Assignee[];
+  scramblers: Assignee[];
+  runners: Assignee[];
+}
+
 export interface RoomView {
   room_id: number;
   room_name: string;
@@ -35,6 +46,7 @@ export interface RoomView {
   counts: { done: number; pending: number };
   can_revert: boolean;
   sibling_status: SiblingStatus;
+  assignments: Assignments | null;
 }
 
 export interface Mismatch {

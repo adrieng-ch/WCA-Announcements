@@ -50,12 +50,23 @@ export function ReportView() {
   if (err) return <div className="p-8 text-sm text-red-600">Could not load report: {err}</div>;
   if (!rep) return <div className="p-8 text-sm text-neutral-500">Loading…</div>;
 
+  const rooms = rep.rooms ?? [];
+  const activities = rep.activities ?? [];
+  const operatorLog = rep.operator_log ?? [];
   const o = rep.overall;
   const slip = o.biggest_slip;
   const byRoom = new Map<string, ReportActivity[]>();
-  for (const a of rep.activities) {
+  for (const a of activities) {
     if (!byRoom.has(a.room)) byRoom.set(a.room, []);
     byRoom.get(a.room)!.push(a);
+  }
+
+  if (rooms.length === 0) {
+    return (
+      <div className="p-8 text-sm text-neutral-500">
+        No competition loaded yet — nothing to report. <Link href="/setup" className="text-blue-600 dark:text-blue-400">Choose one →</Link>
+      </div>
+    );
   }
 
   return (
@@ -110,7 +121,7 @@ export function ReportView() {
           {slip && <Tile k="Biggest slip" v={signed(slip.started_late_min)} sub={`${slip.name} · ${slip.room}`} />}
         </div>
 
-        {rep.rooms.map((rm) => {
+        {rooms.map((rm) => {
           const sd = rm.start_delta;
           const meta = [
             `ran ${rm.ran}/${rm.activities}`,
@@ -150,7 +161,7 @@ export function ReportView() {
 
         <details className="mt-2">
           <summary className="cursor-pointer text-sm text-blue-600 dark:text-blue-400">
-            Operator log ({rep.operator_log.length} advance/finish/revert actions)
+            Operator log ({operatorLog.length} advance/finish/revert actions)
           </summary>
           <section className="mt-2 overflow-x-auto rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900 print:overflow-visible">
             <table className="w-full min-w-[560px] border-collapse text-[13px] print:min-w-0">
@@ -163,7 +174,7 @@ export function ReportView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
-                {rep.operator_log.map((e, i) => (
+                {operatorLog.map((e, i) => (
                   <tr key={i}>
                     <Td>{e.occurred_at_day ? `Day ${e.occurred_at_day} · ${e.occurred_at_hm}` : e.occurred_at_local}</Td>
                     <Td>{e.room}</Td>

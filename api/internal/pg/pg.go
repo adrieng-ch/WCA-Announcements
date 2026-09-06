@@ -353,4 +353,26 @@ func (s *Store) RederiveRoomPointers(ctx context.Context) error {
 	return s.q.RederiveRoomPointers(ctx)
 }
 
+func (s *Store) InsertAssignment(ctx context.Context, a store.Assignment) error {
+	return s.q.InsertAssignment(ctx, db.InsertAssignmentParams{
+		ActivityID: a.ActivityID, PersonName: a.PersonName, Role: a.Role, Station: a.Station,
+	})
+}
+
+func (s *Store) ClearAssignments(ctx context.Context) error { return s.q.ClearAssignments(ctx) }
+
+func (s *Store) AssignmentsForActivity(ctx context.Context, activityID int64) ([]store.Assignment, error) {
+	rows, err := s.q.AssignmentsForActivity(ctx, activityID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.Assignment, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, store.Assignment{
+			ActivityID: activityID, PersonName: r.PersonName, Role: r.Role, Station: r.Station,
+		})
+	}
+	return out, nil
+}
+
 var _ store.Store = (*Store)(nil)

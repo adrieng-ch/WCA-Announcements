@@ -16,6 +16,7 @@ type fakeStore struct {
 	inSched   map[int64]bool // activity id -> in_schedule (default true when absent)
 	syncG     map[int64]store.SyncGroup
 	syncGRoom map[int64][]int64 // sgID -> roomIDs
+	asgs      []store.Assignment
 	annFull   []ann
 	meta      map[string]string
 }
@@ -339,6 +340,42 @@ func (f *fakeStore) ClearSyncGroups(ctx context.Context) error {
 	f.syncG = map[int64]store.SyncGroup{}
 	f.syncGRoom = map[int64][]int64{}
 	return nil
+}
+
+func (f *fakeStore) InsertAssignment(ctx context.Context, a store.Assignment) error {
+	f.asgs = append(f.asgs, a)
+	return nil
+}
+
+func (f *fakeStore) ClearAssignments(ctx context.Context) error {
+	f.asgs = nil
+	return nil
+}
+
+func (f *fakeStore) AssignmentsForActivity(ctx context.Context, activityID int64) ([]store.Assignment, error) {
+	var out []store.Assignment
+	for _, a := range f.asgs {
+		if a.ActivityID == activityID {
+			out = append(out, a)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Role != out[j].Role {
+			return out[i].Role < out[j].Role
+		}
+		si, sj := int32(1<<30), int32(1<<30)
+		if out[i].Station != nil {
+			si = *out[i].Station
+		}
+		if out[j].Station != nil {
+			sj = *out[j].Station
+		}
+		if si != sj {
+			return si < sj
+		}
+		return out[i].PersonName < out[j].PersonName
+	})
+	return out, nil
 }
 
 func (f *fakeStore) RederiveRoomPointers(ctx context.Context) error {
