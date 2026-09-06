@@ -2,8 +2,18 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, getSession, roomAction } from "@/lib/api";
-import { fmtDay, fmtHM, human, minsFromNow, minsSince, nowClock, startedLateMin } from "@/lib/format";
+import { adjustTimes, ApiError, getSession, reconcile, roomAction } from "@/lib/api";
+import {
+  fmtDay,
+  fmtHM,
+  fromDatetimeLocal,
+  human,
+  minsFromNow,
+  minsSince,
+  nowClock,
+  startedLateMin,
+  toDatetimeLocal,
+} from "@/lib/format";
 import type { RoomView, Session } from "@/lib/types";
 import { useLiveState } from "@/lib/useLiveState";
 
@@ -35,8 +45,20 @@ const Card = function Card({
   const [armed, setArmed] = useState(false);
   const [err, setErr] = useState("");
   const [pending, setPending] = useState<"advance" | "finish" | "revert" | null>(null);
+  const [editStart, setEditStart] = useState<string | null>(null); // datetime-local string while adjusting
   const armTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(armTimer.current), []);
+
+  const saveStart = useCallback(async () => {
+    if (!r.current || editStart == null) return;
+    setErr("");
+    try {
+      await adjustTimes(r.current.activity_id, fromDatetimeLocal(editStart), null);
+      setEditStart(null);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }, [r, editStart]);
 
   const total = r.counts.done + r.counts.pending + (r.current ? 1 : 0);
   const pct = total ? ((r.counts.done + (r.current ? 0.5 : 0)) / total) * 100 : 0;
@@ -95,9 +117,35 @@ const Card = function Card({
         <>
           <span className="font-semibold">{name}</span> {grp}
           {tag}
-          <div className="text-[12.5px] text-neutral-500">
-            started {fmtHM(a.actual_start, tz)} · running {human(minsSince(a.actual_start))}
-          </div>
+          {editStart != null ? (
+            <div className="mt-1 flex items-center gap-2 text-[12.5px]">
+              <input
+                type="datetime-local"
+                value={editStart}
+                onChange={(e) => setEditStart(e.target.value)}
+                className="rounded border border-neutral-300 bg-white px-1 py-0.5 dark:border-neutral-600 dark:bg-neutral-800"
+              />
+              <button onClick={() => void saveStart()} className="font-semibold text-blue-600 dark:text-blue-400">
+                save
+              </button>
+              <button onClick={() => setEditStart(null)} className="text-neutral-500">
+                cancel
+              </button>
+            </div>
+          ) : (
+            <div className="text-[12.5px] text-neutral-500">
+              started {fmtHM(a.actual_start, tz)} · running {human(minsSince(a.actual_start))}
+              {!readOnly && (
+                <button
+                  onClick={() => setEditStart(toDatetimeLocal(a.actual_start!))}
+                  className="ml-1.5 text-blue-600 dark:text-blue-400"
+                  title="correct the start time"
+                >
+                  adjust
+                </button>
+              )}
+            </div>
+          )}
         </>
       );
     }
@@ -198,7 +246,30 @@ export function AdminConsole() {
   const tz = state?.timezone ?? "UTC";
   const [clock, setClock] = useState(() => nowClock(tz));
   const [session, setSession] = useState<Session | null>(null);
+  const [syncMsg, setSyncMsg] = useState<{ text: string; kind: "ok" | "err" } | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const cards = useRef<(HTMLDivElement | null)[]>([]);
+
+  const doReconcile = useCallback(async () => {
+    if (!confirm("Pull the latest schedule from WCA and merge it into the live board? Rounds already run are kept.")) return;
+    setSyncing(true);
+    setSyncMsg(null);
+    try {
+      const r = await reconcile();
+      const bits = [
+        r.added ? `+${r.added} added` : "",
+        r.updated ? `${r.updated} updated` : "",
+        r.removed ? `−${r.removed} removed` : "",
+        r.orphaned ? `${r.orphaned} kept from history` : "",
+        r.new_rooms ? `+${r.new_rooms} stage(s)` : "",
+      ].filter(Boolean);
+      setSyncMsg({ text: `Schedule synced — ${bits.join(", ") || "no changes"}.`, kind: "ok" });
+    } catch (e) {
+      setSyncMsg({ text: e instanceof Error ? e.message : String(e), kind: "err" });
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
 
   useEffect(() => {
     const t = setInterval(() => setClock(nowClock(state?.timezone ?? "UTC")), 15000);
@@ -238,6 +309,16 @@ export function AdminConsole() {
           <span className={`h-1.5 w-1.5 rounded-full ${status === "live" ? "bg-emerald-500" : "animate-pulse bg-amber-500"}`} />
           {status === "live" ? "live" : "reconnecting"}
         </span>
+        {!readOnly && state?.rooms.length ? (
+          <button
+            onClick={() => void doReconcile()}
+            disabled={syncing}
+            className="text-sm text-blue-600 disabled:opacity-50 dark:text-blue-400"
+            title="pull the delegate's latest schedule edits from WCA"
+          >
+            {syncing ? "Syncing…" : "Sync schedule"}
+          </button>
+        ) : null}
         <Link href="/report" className="text-sm text-blue-600 dark:text-blue-400">
           Report
         </Link>
@@ -245,6 +326,14 @@ export function AdminConsole() {
           Change competition
         </Link>
       </header>
+
+      {syncMsg && (
+        <div
+          className={`px-5 py-2 text-[13px] ${syncMsg.kind === "ok" ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200" : "bg-red-100 text-red-900 dark:bg-red-950/50 dark:text-red-200"}`}
+        >
+          {syncMsg.text}
+        </div>
+      )}
 
       {needsLogin && (
         <div className="flex items-center justify-between gap-3 bg-amber-100 px-5 py-2 text-[13px] text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">

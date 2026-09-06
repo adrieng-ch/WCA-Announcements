@@ -31,6 +31,95 @@ func (q *Queries) AddAnnouncement(ctx context.Context, arg AddAnnouncementParams
 	return err
 }
 
+const setActualTimes = `-- name: SetActualTimes :exec
+UPDATE activities SET actual_start = $2, actual_end = $3 WHERE id = $1
+`
+
+type SetActualTimesParams struct {
+	ID          int64
+	ActualStart *time.Time
+	ActualEnd   *time.Time
+}
+
+func (q *Queries) SetActualTimes(ctx context.Context, arg SetActualTimesParams) error {
+	_, err := q.db.Exec(ctx, setActualTimes, arg.ID, arg.ActualStart, arg.ActualEnd)
+	return err
+}
+
+const updateActivitySchedule = `-- name: UpdateActivitySchedule :exec
+UPDATE activities SET
+  room_id = $2, activity_code = $3, name = $4, is_round = $5,
+  round_code = $6, group_number = $7, round_name = $8,
+  scheduled_start = $9, scheduled_end = $10, in_schedule = true
+WHERE id = $1
+`
+
+type UpdateActivityScheduleParams struct {
+	ID             int64
+	RoomID         int64
+	ActivityCode   string
+	Name           string
+	IsRound        bool
+	RoundCode      *string
+	GroupNumber    *int32
+	RoundName      *string
+	ScheduledStart time.Time
+	ScheduledEnd   time.Time
+}
+
+func (q *Queries) UpdateActivitySchedule(ctx context.Context, arg UpdateActivityScheduleParams) error {
+	_, err := q.db.Exec(ctx, updateActivitySchedule,
+		arg.ID, arg.RoomID, arg.ActivityCode, arg.Name, arg.IsRound,
+		arg.RoundCode, arg.GroupNumber, arg.RoundName, arg.ScheduledStart, arg.ScheduledEnd)
+	return err
+}
+
+const setInSchedule = `-- name: SetInSchedule :exec
+UPDATE activities SET in_schedule = $2 WHERE id = $1
+`
+
+func (q *Queries) SetInSchedule(ctx context.Context, id int64, inSchedule bool) error {
+	_, err := q.db.Exec(ctx, setInSchedule, id, inSchedule)
+	return err
+}
+
+const deleteActivity = `-- name: DeleteActivity :exec
+DELETE FROM activities WHERE id = $1
+`
+
+func (q *Queries) DeleteActivity(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteActivity, id)
+	return err
+}
+
+const clearSyncGroupRooms = `-- name: ClearSyncGroups :exec
+DELETE FROM sync_group_rooms
+`
+
+func (q *Queries) ClearSyncGroups(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, clearSyncGroupRooms)
+	return err
+}
+
+const clearSyncGroupsHead = `-- name: ClearSyncGroupsHead :exec
+DELETE FROM sync_groups
+`
+
+func (q *Queries) ClearSyncGroupsHead(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, clearSyncGroupsHead)
+	return err
+}
+
+const rederiveRoomPointers = `-- name: RederiveRoomPointers :exec
+UPDATE rooms r SET current_activity_id =
+  (SELECT a.id FROM activities a WHERE a.room_id = r.id AND a.status = 'current' LIMIT 1)
+`
+
+func (q *Queries) RederiveRoomPointers(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, rederiveRoomPointers)
+	return err
+}
+
 const allActivities = `-- name: AllActivities :many
 SELECT activities.id, activities.room_id, activities.activity_code, activities.name, activities.is_round, activities.round_code, activities.group_number, activities.round_name, activities.scheduled_start, activities.scheduled_end, activities.status, activities.actual_start, activities.actual_end, r.name AS room_name
 FROM activities JOIN rooms r ON r.id = activities.room_id
@@ -79,8 +168,8 @@ func (q *Queries) AllActivities(ctx context.Context) ([]AllActivitiesRow, error)
 
 const counts = `-- name: Counts :one
 SELECT
-  count(*) FILTER (WHERE status = 'done')    AS done,
-  count(*) FILTER (WHERE status = 'pending') AS pending
+  count(*) FILTER (WHERE status = 'done' AND in_schedule)    AS done,
+  count(*) FILTER (WHERE status = 'pending' AND in_schedule) AS pending
 FROM activities WHERE room_id = $1
 `
 

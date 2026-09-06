@@ -64,3 +64,15 @@ export function deltaLabel(v: number | null): { text: string; cls: "late" | "ear
   const cls = v > 1.5 ? "late" : v < -1.5 ? "early" : "flat";
   return { text: `${v > 0 ? "+" : ""}${v}m`, cls };
 }
+
+/** ISO UTC -> "YYYY-MM-DDTHH:MM" in the browser's local zone, for <input type=datetime-local> */
+export function toDatetimeLocal(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** datetime-local string (browser zone) -> ISO UTC */
+export function fromDatetimeLocal(s: string): string {
+  return new Date(s).toISOString();
+}

@@ -5,10 +5,11 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -24,21 +25,42 @@ import (
 	"wcaannounce/internal/wca"
 )
 
+func newLogger(level, format string) *slog.Logger {
+	var lvl slog.Level
+	if err := lvl.UnmarshalText([]byte(level)); err != nil {
+		lvl = slog.LevelInfo
+	}
+	opts := &slog.HandlerOptions{Level: lvl}
+	var h slog.Handler = slog.NewTextHandler(os.Stdout, opts)
+	if strings.EqualFold(format, "json") {
+		h = slog.NewJSONHandler(os.Stdout, opts)
+	}
+	return slog.New(h)
+}
+
+func fatal(msg string, args ...any) {
+	slog.Error(msg, args...)
+	os.Exit(1)
+}
+
 func main() {
+	slog.SetDefault(newLogger(os.Getenv("LOG_LEVEL"), os.Getenv("LOG_FORMAT")))
+
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("config: %v", err)
+		fatal("config", "err", err)
 	}
+	slog.SetDefault(newLogger(cfg.LogLevel, cfg.LogFormat)) // re-apply with defaults resolved
 
 	ctx := context.Background()
 	store, err := pg.New(ctx, cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("database: %v", err)
+		fatal("connecting to database", "err", err)
 	}
 	defer store.Close()
 
 	if err := store.Migrate(ctx); err != nil {
-		log.Fatalf("migrate: %v", err)
+		fatal("running migrations", "err", err)
 	}
 
 	// First-run seed: if no competition is loaded, take BOOTSTRAP_WCIF, else
@@ -48,27 +70,27 @@ func main() {
 		if src == "" {
 			src = meta["wcif_path"]
 		}
-		if src != "" {
+		switch {
+		case src == "":
+			slog.Info("no competition loaded -- choose one from the web /setup page")
+		default:
 			if _, err := seed.ApplyFile(ctx, store, src); err != nil {
-				log.Printf("bootstrap seed from %s failed: %v", src, err)
+				slog.Warn("bootstrap seed failed", "src", src, "err", err)
 			} else {
-				log.Printf("seeded from %s", src)
+				slog.Info("seeded competition", "src", src)
 			}
-		} else {
-			log.Printf("no competition loaded -- start it from the web /setup page")
 		}
 	}
 	if meta, _ := store.Meta(ctx); meta["schedule_errors"] != "" && meta["schedule_errors"] != "null" && meta["schedule_errors"] != "[]" {
-		log.Printf("!! schedule errors present -- the console shows them as a pre-competition gate")
+		slog.Warn("schedule errors present -- shown on /admin as a pre-competition gate", "detail", meta["schedule_errors"])
 	}
 	if meta, _ := store.Meta(ctx); cfg.WCAConfigured() {
 		if ids := meta["authorized_user_ids"]; ids == "" || ids == "[]" || ids == "null" {
-			log.Printf("note: the loaded competition lists no delegates/organizers -- any signed-in WCA user can operate; set ALLOWED_WCA_IDS to restrict")
+			slog.Warn("loaded competition lists no delegates -- any signed-in WCA user can operate; set ALLOWED_WCA_IDS to restrict")
 		}
 	}
-
 	if cfg.SessionSecretEphemeral && cfg.WCAConfigured() {
-		log.Print("SESSION_SECRET not set -- generated a random one; logins won't survive a restart")
+		slog.Warn("SESSION_SECRET not set -- generated a random one; logins won't survive a restart")
 	}
 
 	wcaClient := wca.New(cfg.WCAOrigin, cfg.WCAClientID, cfg.WCAClientSecret, cfg.WCAScope)
@@ -81,17 +103,18 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("api listening on %s (public %s, web %s, wca_login=%v)",
-			cfg.Addr, cfg.PublicURL, cfg.WebURL, cfg.WCAConfigured())
+		slog.Info("listening",
+			"addr", cfg.Addr, "public_url", cfg.PublicURL, "web_url", cfg.WebURL,
+			"wca_login", cfg.WCAConfigured())
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("listen: %v", err)
+			fatal("http server", "err", err)
 		}
 	}()
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
-	log.Print("shutting down")
+	slog.Info("shutting down")
 	srv.Shutdown() // close SSE streams so Shutdown doesn't block on them
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

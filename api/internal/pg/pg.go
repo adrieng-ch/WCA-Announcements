@@ -322,4 +322,35 @@ func (s *Store) AddAnnouncement(ctx context.Context, roomID, activityID int64, a
 	})
 }
 
+func (s *Store) SetActualTimes(ctx context.Context, id int64, start, end *time.Time) error {
+	return s.q.SetActualTimes(ctx, db.SetActualTimesParams{ID: id, ActualStart: start, ActualEnd: end})
+}
+
+func (s *Store) UpdateActivitySchedule(ctx context.Context, a store.Activity) error {
+	return s.q.UpdateActivitySchedule(ctx, db.UpdateActivityScheduleParams{
+		ID: a.ID, RoomID: a.RoomID, ActivityCode: a.ActivityCode, Name: a.Name, IsRound: a.IsRound,
+		RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: a.RoundName,
+		ScheduledStart: a.ScheduledStart, ScheduledEnd: a.ScheduledEnd,
+	})
+}
+
+func (s *Store) SetInSchedule(ctx context.Context, id int64, v bool) error {
+	return s.q.SetInSchedule(ctx, id, v)
+}
+
+func (s *Store) DeleteActivity(ctx context.Context, id int64) error {
+	return s.q.DeleteActivity(ctx, id)
+}
+
+func (s *Store) ClearSyncGroups(ctx context.Context) error {
+	if err := s.q.ClearSyncGroups(ctx); err != nil { // sync_group_rooms first (FK)
+		return err
+	}
+	return s.q.ClearSyncGroupsHead(ctx)
+}
+
+func (s *Store) RederiveRoomPointers(ctx context.Context) error {
+	return s.q.RederiveRoomPointers(ctx)
+}
+
 var _ store.Store = (*Store)(nil)

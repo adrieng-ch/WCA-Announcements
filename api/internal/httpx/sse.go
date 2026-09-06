@@ -3,6 +3,7 @@ package httpx
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -75,6 +76,7 @@ func (h *hub) close() {
 func (s *Server) broadcastState(ctx context.Context) {
 	st, err := engine.FullStateOf(ctx, s.store, s.lookahead)
 	if err != nil {
+		slog.ErrorContext(ctx, "broadcast: full state failed", "err", err)
 		return
 	}
 	b, _ := json.Marshal(st)

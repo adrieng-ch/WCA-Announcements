@@ -38,10 +38,11 @@ func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
+	r.Use(requestLog)
 	if len(s.cfg.CORSOrigins) > 0 {
 		r.Use(cors.Handler(cors.Options{
 			AllowedOrigins:   s.cfg.CORSOrigins,
-			AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
+			AllowedMethods:   []string{"GET", "POST", "PATCH", "OPTIONS"},
 			AllowedHeaders:   []string{"Content-Type", "Cookie"},
 			AllowCredentials: true,
 		}))
@@ -70,12 +71,14 @@ func (s *Server) Router() http.Handler {
 		r.Get("/api/report.csv", s.handleReportCSV)
 		r.Get("/api/log.csv", s.handleLogCSV)
 		r.Post("/api/rooms/{roomID}/{action}", s.requireOperator(s.handleRoomAction))
+		r.Patch("/api/activities/{id}/times", s.requireOperator(s.handleAdjustTimes))
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(120 * time.Second))
-		// setup does its own per-competition delegate check (against the comp
-		// being loaded, not the one currently loaded).
+		// setup + reconcile fetch a WCIF and do their own per-competition
+		// delegate check (against the comp being loaded, not the one loaded).
 		r.Post("/api/setup", s.requireSession(s.handleSetup))
+		r.Post("/api/reconcile", s.requireSession(s.handleReconcile))
 	})
 
 	return r

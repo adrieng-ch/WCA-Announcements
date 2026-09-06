@@ -13,9 +13,9 @@ import (
 type fakeStore struct {
 	rooms     map[int64]*store.Room
 	acts      map[int64]*store.Activity
+	inSched   map[int64]bool // activity id -> in_schedule (default true when absent)
 	syncG     map[int64]store.SyncGroup
 	syncGRoom map[int64][]int64 // sgID -> roomIDs
-	anns      []store.LastAction
 	annFull   []ann
 	meta      map[string]string
 }
@@ -29,9 +29,15 @@ type ann struct {
 func newFakeStore() *fakeStore {
 	return &fakeStore{
 		rooms: map[int64]*store.Room{}, acts: map[int64]*store.Activity{},
-		syncG: map[int64]store.SyncGroup{}, syncGRoom: map[int64][]int64{},
+		inSched: map[int64]bool{},
+		syncG:   map[int64]store.SyncGroup{}, syncGRoom: map[int64][]int64{},
 		meta: map[string]string{},
 	}
+}
+
+func (f *fakeStore) inScheduleOf(id int64) bool {
+	v, ok := f.inSched[id]
+	return !ok || v
 }
 
 func (f *fakeStore) WithTx(ctx context.Context, fn func(store.Store) error) error { return fn(f) }
@@ -167,6 +173,9 @@ func (f *fakeStore) LatestDone(ctx context.Context, roomID int64) (*store.Activi
 func (f *fakeStore) Counts(ctx context.Context, roomID int64) (int, int, error) {
 	var done, pending int
 	for _, a := range f.roomActs(roomID) {
+		if !f.inScheduleOf(a.ID) {
+			continue
+		}
 		switch a.Status {
 		case "done":
 			done++
@@ -293,5 +302,53 @@ func (f *fakeStore) MarkPending(ctx context.Context, id int64) error {
 
 func (f *fakeStore) AddAnnouncement(ctx context.Context, roomID, activityID int64, action string, at time.Time) error {
 	f.annFull = append(f.annFull, ann{roomID, activityID, action, at})
+	return nil
+}
+
+func (f *fakeStore) SetActualTimes(ctx context.Context, id int64, start, end *time.Time) error {
+	a := f.acts[id]
+	a.ActualStart, a.ActualEnd = start, end
+	return nil
+}
+
+func (f *fakeStore) UpdateActivitySchedule(ctx context.Context, a store.Activity) error {
+	cur, ok := f.acts[a.ID]
+	if !ok {
+		return nil
+	}
+	cur.RoomID = a.RoomID
+	cur.ActivityCode, cur.Name, cur.IsRound = a.ActivityCode, a.Name, a.IsRound
+	cur.RoundCode, cur.GroupNumber, cur.RoundName = a.RoundCode, a.GroupNumber, a.RoundName
+	cur.ScheduledStart, cur.ScheduledEnd = a.ScheduledStart, a.ScheduledEnd
+	f.inSched[a.ID] = true
+	return nil
+}
+
+func (f *fakeStore) SetInSchedule(ctx context.Context, id int64, v bool) error {
+	f.inSched[id] = v
+	return nil
+}
+
+func (f *fakeStore) DeleteActivity(ctx context.Context, id int64) error {
+	delete(f.acts, id)
+	delete(f.inSched, id)
+	return nil
+}
+
+func (f *fakeStore) ClearSyncGroups(ctx context.Context) error {
+	f.syncG = map[int64]store.SyncGroup{}
+	f.syncGRoom = map[int64][]int64{}
+	return nil
+}
+
+func (f *fakeStore) RederiveRoomPointers(ctx context.Context) error {
+	for id, r := range f.rooms {
+		cur, _ := f.CurrentActivity(ctx, id)
+		if cur != nil {
+			r.CurrentActivityID = &cur.ID
+		} else {
+			r.CurrentActivityID = nil
+		}
+	}
 	return nil
 }

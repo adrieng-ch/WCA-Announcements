@@ -19,10 +19,13 @@ import (
 )
 
 var (
-	ErrNoNextActivity    = errors.New("room has nothing left to advance to")
-	ErrNoCurrentActivity = errors.New("room has no current activity")
-	ErrNothingToRevert   = errors.New("room has nothing to revert")
-	ErrStaleView         = errors.New("this stage was changed on another device -- reload")
+	ErrNoNextActivity       = errors.New("room has nothing left to advance to")
+	ErrNoCurrentActivity    = errors.New("room has no current activity")
+	ErrNothingToRevert      = errors.New("room has nothing to revert")
+	ErrStaleView            = errors.New("this stage was changed on another device -- reload")
+	ErrActivityNotFound     = errors.New("no such activity")
+	ErrCannotAdjust         = errors.New("can only adjust the times of a running or finished activity")
+	ErrDifferentCompetition = errors.New("that WCIF is for a different competition")
 )
 
 func now() time.Time { return time.Now().UTC() }

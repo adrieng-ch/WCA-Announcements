@@ -56,6 +56,38 @@ export async function roomAction(
   return body as Record<string, unknown>;
 }
 
+export async function adjustTimes(
+  activityId: number,
+  actualStart: string | null,
+  actualEnd: string | null,
+): Promise<Record<string, unknown>> {
+  const res = await fetch(`/api/activities/${activityId}/times`, {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ actual_start: actualStart, actual_end: actualEnd }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError((body as { error?: string }).error ?? `HTTP ${res.status}`, res.status);
+  return body as Record<string, unknown>;
+}
+
+export interface ReconcileResult {
+  added: number;
+  updated: number;
+  removed: number;
+  orphaned: number;
+  new_rooms: number;
+  schedule_errors: unknown[];
+}
+
+export async function reconcile(): Promise<ReconcileResult> {
+  const res = await fetch("/api/reconcile", { method: "POST", credentials: "same-origin" });
+  const body = await res.json();
+  if (!res.ok || !body.ok) throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status);
+  return body as ReconcileResult;
+}
+
 export async function setupCompetition(
   competitionId: string,
   force = false,

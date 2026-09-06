@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -157,8 +158,21 @@ func (s *Server) handleRoomAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	slog.InfoContext(ctx, "stage action", "action", action, "room", id, s.actor(r))
 	s.broadcastState(context.Background())
 	writeOK(w, res)
+}
+
+// actor is an slog attr identifying the caller ("anon" in dev/LAN mode).
+func (s *Server) actor(r *http.Request) slog.Attr {
+	if sess, ok := s.sess(r); ok && sess.User != nil {
+		id := sess.User.WCAID
+		if id == "" {
+			id = strconv.FormatInt(sess.User.ID, 10)
+		}
+		return slog.String("actor", id)
+	}
+	return slog.String("actor", "anon")
 }
 
 // ---- GET /api/competitions ----
@@ -264,6 +278,8 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 422, "could not ingest schedule: "+err.Error())
 		return
 	}
+	slog.InfoContext(ctx, "competition loaded", "comp", ing.CompetitionID,
+		"rooms", len(ing.Rooms), s.actor(r))
 	s.broadcastState(context.Background())
 
 	meta, _ := s.store.Meta(ctx)
@@ -278,6 +294,110 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		"rooms":           rooms,
 		"schedule_errors": scheduleErrors(meta),
 	})
+}
+
+// ---- PATCH /api/activities/{id}/times ----
+
+func parseOptTime(s *string) (*time.Time, error) {
+	if s == nil || *s == "" {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339, *s)
+	if err != nil {
+		return nil, err
+	}
+	u := t.UTC()
+	return &u, nil
+}
+
+func (s *Server) handleAdjustTimes(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		writeErr(w, 400, "bad activity id")
+		return
+	}
+	var body struct {
+		ActualStart *string `json:"actual_start"`
+		ActualEnd   *string `json:"actual_end"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, 400, "bad body")
+		return
+	}
+	start, err := parseOptTime(body.ActualStart)
+	if err != nil {
+		writeErr(w, 400, "actual_start: "+err.Error())
+		return
+	}
+	end, err := parseOptTime(body.ActualEnd)
+	if err != nil {
+		writeErr(w, 400, "actual_end: "+err.Error())
+		return
+	}
+	res, err := engine.AdjustTimes(r.Context(), s.store, id, start, end)
+	if err != nil {
+		switch {
+		case errors.Is(err, engine.ErrActivityNotFound):
+			writeErr(w, 404, err.Error())
+		case errors.Is(err, engine.ErrCannotAdjust):
+			writeErr(w, 409, err.Error())
+		default:
+			writeErr(w, 500, err.Error())
+		}
+		return
+	}
+	slog.InfoContext(r.Context(), "time adjusted", "activity", id,
+		"actual_start", body.ActualStart, "actual_end", body.ActualEnd, s.actor(r))
+	s.broadcastState(context.Background())
+	writeOK(w, res)
+}
+
+// ---- POST /api/reconcile ----
+
+func (s *Server) handleReconcile(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	meta, _ := s.store.Meta(ctx)
+	compID := meta["competition_id"]
+	if compID == "" {
+		writeErr(w, 409, "no competition is loaded")
+		return
+	}
+	data, err := s.wca.FetchPublicWCIF(ctx, compID)
+	if err != nil {
+		writeErr(w, 502, err.Error())
+		return
+	}
+	ing, err := seed.Parse(data)
+	if err != nil {
+		writeErr(w, 422, "could not parse the updated WCIF: "+err.Error())
+		return
+	}
+	if s.wca.Configured() {
+		sess, _ := s.sess(r)
+		if !s.isDelegate(sess, ing.OperatorWCAUserIDs) {
+			writeErr(w, 403, "you are not listed as a delegate of "+ing.CompetitionID)
+			return
+		}
+	}
+	path, err := seed.Cache(s.cfg.CacheDir, compID, data)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	res, err := engine.Reconcile(ctx, s.store, ing, path)
+	if err != nil {
+		if errors.Is(err, engine.ErrDifferentCompetition) {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		writeErr(w, 500, err.Error())
+		return
+	}
+	slog.InfoContext(ctx, "schedule reconciled", "comp", compID,
+		"added", res.Added, "updated", res.Updated, "removed", res.Removed,
+		"orphaned", res.Orphaned, "new_rooms", res.NewRooms, s.actor(r))
+	s.broadcastState(context.Background())
+	writeOK(w, res)
 }
 
 // ---- GET /api/report[.csv] , /api/log.csv ----

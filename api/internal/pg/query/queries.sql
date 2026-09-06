@@ -48,8 +48,8 @@ SELECT * FROM activities WHERE room_id = $1 AND status = 'done' ORDER BY schedul
 
 -- name: Counts :one
 SELECT
-  count(*) FILTER (WHERE status = 'done')    AS done,
-  count(*) FILTER (WHERE status = 'pending') AS pending
+  count(*) FILTER (WHERE status = 'done' AND in_schedule)    AS done,
+  count(*) FILTER (WHERE status = 'pending' AND in_schedule) AS pending
 FROM activities WHERE room_id = $1;
 
 -- name: GroupActivityIDs :many
@@ -100,3 +100,31 @@ UPDATE activities SET status = 'pending', actual_start = NULL, actual_end = NULL
 
 -- name: AddAnnouncement :exec
 INSERT INTO announcements (room_id, activity_id, action, occurred_at) VALUES ($1, $2, $3, $4);
+
+-- name: SetActualTimes :exec
+UPDATE activities SET actual_start = $2, actual_end = $3 WHERE id = $1;
+
+-- ---- reconcile (mid-competition schedule edits) ----
+
+-- name: UpdateActivitySchedule :exec
+UPDATE activities SET
+  room_id = $2, activity_code = $3, name = $4, is_round = $5,
+  round_code = $6, group_number = $7, round_name = $8,
+  scheduled_start = $9, scheduled_end = $10, in_schedule = true
+WHERE id = $1;
+
+-- name: SetInSchedule :exec
+UPDATE activities SET in_schedule = $2 WHERE id = $1;
+
+-- name: DeleteActivity :exec
+DELETE FROM activities WHERE id = $1;
+
+-- name: ClearSyncGroups :exec
+DELETE FROM sync_group_rooms;
+
+-- name: ClearSyncGroupsHead :exec
+DELETE FROM sync_groups;
+
+-- name: RederiveRoomPointers :exec
+UPDATE rooms r SET current_activity_id =
+  (SELECT a.id FROM activities a WHERE a.room_id = r.id AND a.status = 'current' LIMIT 1);

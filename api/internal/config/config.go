@@ -26,6 +26,8 @@ type Config struct {
 	WebURL    string // base URL of the Next app, for post-login redirects
 	CacheDir  string // where downloaded WCIF JSON is cached
 	Bootstrap string // optional WCIF file to seed a fresh DB from
+	LogLevel  string // debug | info | warn | error
+	LogFormat string // text | json
 
 	// HMAC key for the signed session + OAuth-state cookies. From
 	// SESSION_SECRET (hex or raw); a random one is generated if unset, in
@@ -61,6 +63,8 @@ func Load() (Config, error) {
 		WebURL:          strings.TrimRight(env("WEB_URL", "http://localhost:3000"), "/"),
 		CacheDir:        env("WCIF_CACHE_DIR", "wcif_cache"),
 		Bootstrap:       os.Getenv("BOOTSTRAP_WCIF"),
+		LogLevel:        env("LOG_LEVEL", "info"),
+		LogFormat:       env("LOG_FORMAT", "text"),
 	}
 	if o := os.Getenv("CORS_ORIGINS"); o != "" {
 		c.CORSOrigins = strings.Split(o, ",")

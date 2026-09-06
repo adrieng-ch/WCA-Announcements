@@ -3,6 +3,7 @@ package httpx
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -52,16 +53,19 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 
 	tok, err := s.wca.ExchangeCode(r.Context(), code, s.cfg.WCARedirectURI)
 	if err != nil {
+		slog.WarnContext(r.Context(), "oauth token exchange failed", "err", err)
 		http.Redirect(w, r, s.setupURL("err="+url.QueryEscape(err.Error())), http.StatusFound)
 		return
 	}
 	user, err := s.wca.Me(r.Context(), tok.AccessToken)
 	if err != nil {
+		slog.WarnContext(r.Context(), "oauth /me failed", "err", err)
 		http.Redirect(w, r, s.setupURL("err="+url.QueryEscape(err.Error())), http.StatusFound)
 		return
 	}
 
 	s.writeSession(w, tok.AccessToken, user)
+	slog.InfoContext(r.Context(), "wca login", "user", user.Name, "wca_id", user.WCAID)
 	http.Redirect(w, r, s.setupURL(""), http.StatusFound)
 }
 

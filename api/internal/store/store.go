@@ -92,4 +92,12 @@ type Store interface {
 	RestoreCurrent(ctx context.Context, activityID int64) error // status=current, actual_end=NULL
 	MarkPending(ctx context.Context, activityID int64) error    // status=pending, actual_start/end=NULL
 	AddAnnouncement(ctx context.Context, roomID, activityID int64, action string, at time.Time) error
+	SetActualTimes(ctx context.Context, activityID int64, start, end *time.Time) error
+
+	// ---- reconcile (mid-competition schedule edits) ----
+	UpdateActivitySchedule(ctx context.Context, a Activity) error // schedule fields only; keeps status/actuals; in_schedule -> true
+	SetInSchedule(ctx context.Context, activityID int64, v bool) error
+	DeleteActivity(ctx context.Context, activityID int64) error
+	ClearSyncGroups(ctx context.Context) error      // wipes sync_groups + sync_group_rooms
+	RederiveRoomPointers(ctx context.Context) error // rooms.current_activity_id <- the room's status='current' activity
 }

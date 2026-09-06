@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -104,11 +105,14 @@ func (c *Client) apiGet(ctx context.Context, path string, params url.Values, tok
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	start := time.Now()
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return fmt.Errorf("reach WCA: %w", err)
 	}
 	defer resp.Body.Close()
+	slog.DebugContext(ctx, "wca api", "path", path, "status", resp.StatusCode,
+		"dur", time.Since(start).Round(time.Millisecond), "auth", token != "")
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("WCA API %s -> HTTP %d", path, resp.StatusCode)
 	}
