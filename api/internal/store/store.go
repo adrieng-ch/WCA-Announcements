@@ -1,0 +1,95 @@
+// Package store defines the persistence seam the engine works against.
+//
+// The engine (advance/finish/revert/report) depends only on the Store
+// interface, so it can be unit-tested with an in-memory fake and run in
+// production against Postgres (internal/pg). Domain types here are plain Go
+// with no driver dependency.
+package store
+
+import (
+	"context"
+	"time"
+)
+
+type Room struct {
+	ID                int64
+	Name              string
+	Color             string
+	CurrentActivityID *int64
+}
+
+type Activity struct {
+	ID             int64
+	RoomID         int64
+	RoomName       string // filled by report/read queries that JOIN rooms; "" otherwise
+	ActivityCode   string
+	Name           string
+	IsRound        bool
+	RoundCode      *string
+	GroupNumber    *int32
+	RoundName      *string
+	ScheduledStart time.Time
+	ScheduledEnd   time.Time
+	Status         string // pending | current | done
+	ActualStart    *time.Time
+	ActualEnd      *time.Time
+}
+
+type SyncGroup struct {
+	ID             int64
+	RoundCode      string
+	ScheduledStart time.Time
+}
+
+type LogEntry struct {
+	RoomName     string
+	ActivityCode string
+	ActivityName string
+	Action       string // advance | finish | revert
+	OccurredAt   time.Time
+}
+
+// LastAction is the most recent operator action in a room.
+type LastAction struct {
+	Action     string
+	ActivityID int64
+}
+
+// Store is the full persistence surface. WithTx runs fn against a Store bound
+// to a transaction; everything else may be called directly for reads.
+type Store interface {
+	WithTx(ctx context.Context, fn func(Store) error) error
+
+	// ---- seeding / competition swap ----
+	Reset(ctx context.Context) error
+	InsertRoom(ctx context.Context, r Room) error
+	InsertActivity(ctx context.Context, a Activity) error
+	InsertSyncGroup(ctx context.Context, g SyncGroup) error
+	InsertSyncGroupRoom(ctx context.Context, syncGroupID, roomID int64) error
+	SetMeta(ctx context.Context, key, value string) error
+
+	// ---- reads ----
+	Meta(ctx context.Context) (map[string]string, error)
+	ListRooms(ctx context.Context) ([]Room, error)
+	GetRoom(ctx context.Context, id int64) (*Room, error)
+	ActivityByID(ctx context.Context, id int64) (*Activity, error)
+	CurrentActivity(ctx context.Context, roomID int64) (*Activity, error)
+	NextPending(ctx context.Context, roomID int64) (*Activity, error)
+	NextUp(ctx context.Context, roomID int64, limit int) ([]Activity, error)
+	LatestDone(ctx context.Context, roomID int64) (*Activity, error)
+	Counts(ctx context.Context, roomID int64) (done, pending int, err error)
+	GroupActivityIDs(ctx context.Context, roomID int64, roundCode string) ([]int64, error)
+	SyncGroupID(ctx context.Context, roomID int64, roundCode string) (int64, bool, error)
+	OtherRoomsInSyncGroup(ctx context.Context, syncGroupID, excludeRoomID int64) ([]Room, error)
+	LastAnnouncement(ctx context.Context, roomID int64) (*LastAction, error)
+	AllActivities(ctx context.Context) ([]Activity, error) // ordered by room name, scheduled_start
+	OperatorLog(ctx context.Context) ([]LogEntry, error)
+
+	// ---- writes ----
+	SetRoomPointer(ctx context.Context, roomID int64, activityID *int64) error
+	MarkDone(ctx context.Context, activityID int64, end time.Time) error
+	MarkCurrent(ctx context.Context, activityID int64, start time.Time) error
+	RestoreCurrent(ctx context.Context, activityID int64) error // status=current, actual_end=NULL
+	MarkPending(ctx context.Context, activityID int64) error    // status=pending, actual_start/end=NULL
+	AddAnnouncement(ctx context.Context, roomID, activityID int64, action string, at time.Time) error
+}

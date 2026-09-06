@@ -1,0 +1,20 @@
+# secrets / local env
+.envrc
+.env
+.env.local
+*.env
+
+# operator's downloaded WCIF cache
+wcif_cache/
+
+# Go
+/api/server
+/api/bin/
+
+# Node / Next
+node_modules/
+.next/
+.turbo/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*

@@ -1,0 +1,126 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useLiveState } from "@/lib/useLiveState";
+import { fmtDay, fmtHM, human, minsSince, nowClock, soon, startedLateMin } from "@/lib/format";
+
+// TV / projector view for one stage. Dark, large type, one accent.
+export function StageDisplay({ roomId }: { roomId: number }) {
+  const { state, status } = useLiveState();
+  const tz = state?.timezone ?? "UTC";
+  const room = state?.rooms.find((r) => r.room_id === roomId);
+
+  const [clock, setClock] = useState(() => nowClock(tz));
+  useEffect(() => {
+    const t = setInterval(() => setClock(nowClock(state?.timezone ?? "UTC")), 15000);
+    return () => clearInterval(t);
+  }, [state?.timezone]);
+
+  const chip = "rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1 text-[0.82em] text-neutral-300 whitespace-nowrap";
+
+  let now: React.ReactNode = "—";
+  const chips: React.ReactNode[] = [];
+  let bar: { pct: number; over: boolean } | null = null;
+
+  if (room?.current) {
+    const a = room.current;
+    now = a.group_label ? a.round_name : a.name;
+    if (a.group_label) chips.push(<span key="g" className={chip}>{a.group_label}</span>);
+    if (a.actual_start) {
+      chips.push(<span key="run" className={chip}>Running {human(minsSince(a.actual_start))}</span>);
+      const late = startedLateMin(a);
+      if (Math.abs(late) <= 180) {
+        if (late >= 1.5) chips.push(<span key="l" className={`${chip} text-amber-400 border-amber-900`}>Started {human(late)} late</span>);
+        else if (late <= -1.5) chips.push(<span key="e" className={`${chip} text-emerald-400 border-emerald-900`}>Started {human(late)} early</span>);
+        else chips.push(<span key="o" className={`${chip} text-emerald-400 border-emerald-900`}>Started on time</span>);
+      }
+      const planned = (new Date(a.scheduled_end).getTime() - new Date(a.scheduled_start).getTime()) / 60000;
+      const pct = planned > 0 ? Math.min(140, (minsSince(a.actual_start) / planned) * 100) : 0;
+      bar = { pct: Math.min(100, pct), over: pct > 100 };
+    } else {
+      chips.push(<span key="s" className={chip}>Scheduled {fmtHM(a.scheduled_start, tz)}</span>);
+      chips.push(<span key="ns" className={`${chip} text-amber-400 border-amber-900`}>not marked started</span>);
+    }
+  } else if (room) {
+    now = room.counts.pending ? "Waiting to begin" : "Day complete";
+  } else {
+    now = "Unknown stage";
+  }
+
+  const ss = room?.sibling_status;
+  let footer: { text: string; cls: string } | null = null;
+  if (ss?.waiting_on?.length) {
+    footer = {
+      text: `⏳ Not yet in sync with ${ss.waiting_on.join(", ")} — this round should start on every stage together.`,
+      cls: "text-amber-400",
+    };
+  } else if (ss && !ss.solo && ss.in_sync && ss.basis === "current") {
+    footer = { text: `✓ In sync with the other stage${ss.siblings.length > 1 ? "s" : ""}`, cls: "text-emerald-400" };
+  }
+
+  return (
+    <div className="grid h-screen grid-rows-[auto_1fr_auto] overflow-hidden bg-neutral-950 text-neutral-50">
+      <header className="flex items-center justify-between border-b border-neutral-800 px-[4vw] py-[2.4vh]">
+        <span className="text-[1.5em] font-bold tracking-tight">{room?.room_name ?? "—"}</span>
+        <span className="flex items-center gap-2 text-[1.1em] tabular-nums text-neutral-400">
+          {clock}
+          <span
+            className={`h-2.5 w-2.5 rounded-full ${status === "live" ? "bg-emerald-500" : "bg-red-500"}`}
+            title="live connection"
+          />
+        </span>
+      </header>
+
+      <main className="flex w-full flex-col justify-center gap-[6vh] self-center px-[6vw]">
+        <section>
+          <div className="mb-2 text-[0.68em] uppercase tracking-[0.3em] text-neutral-500">
+            {room?.current?.is_round ? "On stage now" : "Now"}
+          </div>
+          <div className={`text-[clamp(32px,6.4vw,88px)] font-extrabold leading-[1.04] ${room?.current ? "" : "text-neutral-600 font-semibold"}`}>
+            {now}
+          </div>
+          {chips.length > 0 && <div className="mt-3 flex flex-wrap gap-2.5">{chips}</div>}
+          {bar && (
+            <div className="mt-4 h-1.5 max-w-[min(70vw,900px)] overflow-hidden rounded bg-neutral-800">
+              <div
+                className={`h-full transition-[width] duration-500 ${bar.over ? "bg-amber-400" : "bg-blue-500"}`}
+                style={{ width: `${bar.pct}%` }}
+              />
+            </div>
+          )}
+        </section>
+
+        <section>
+          <div className="mb-2 text-[0.68em] uppercase tracking-[0.3em] text-neutral-500">Coming up</div>
+          <ul>
+            {(room?.next_up ?? []).length === 0 && (
+              <li className="border-t border-neutral-800 py-2.5 text-neutral-500">Nothing scheduled after this.</li>
+            )}
+            {room?.next_up.map((a, i) => {
+              const rel = i === 0 ? soon(a.scheduled_start, 720) : "";
+              return (
+                <li
+                  key={a.activity_id}
+                  className={`flex items-baseline gap-6 border-t border-neutral-800 py-2.5 ${i === 0 ? "text-[1.15em] font-semibold text-neutral-50" : "text-[1.02em] text-neutral-400"}`}
+                >
+                  <span className="min-w-[6.4em] tabular-nums text-neutral-500">
+                    <span className="mr-1.5 text-[0.85em] uppercase tracking-wider opacity-70">{fmtDay(a.scheduled_start, tz)}</span>
+                    {fmtHM(a.scheduled_start, tz)}
+                  </span>
+                  <span>{a.name}</span>
+                  {rel && (
+                    <span className={`ml-auto text-[0.8em] ${rel.includes("overdue") ? "text-amber-400" : "text-neutral-500"}`}>{rel}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </main>
+
+      <footer className={`flex min-h-[3.2em] items-center border-t border-neutral-800 px-[4vw] py-[2.4vh] text-[1em] ${footer?.cls ?? "text-neutral-600"}`}>
+        {footer?.text ?? ""}
+      </footer>
+    </div>
+  );
+}

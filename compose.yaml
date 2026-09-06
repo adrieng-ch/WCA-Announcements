@@ -1,0 +1,29 @@
+# Local Postgres for the Go API.
+#
+#   docker compose up -d db
+#   export DATABASE_URL='postgres://wca:wca@localhost:5432/wca?sslmode=disable'
+#
+# Host port is 5432 by default; override if it's taken:
+#   PG_PORT=5433 docker compose up -d db   (then use :5433 in DATABASE_URL)
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: wca-announce-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wca
+      POSTGRES_PASSWORD: wca
+      POSTGRES_DB: wca
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wca -d wca"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  dbdata:

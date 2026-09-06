@@ -1,0 +1,137 @@
+{
+  "formatVersion": "1.0",
+  "id": "GroupsDemo2026",
+  "name": "Groups Demo 2026",
+  "persons": [],
+  "events": [],
+  "schedule": {
+    "startDate": "2026-01-10",
+    "numberOfDays": 1,
+    "venues": [
+      {
+        "id": 1,
+        "name": "Main Hall",
+        "latitudeMicrodegrees": 0,
+        "longitudeMicrodegrees": 0,
+        "countryIso2": "CH",
+        "timezone": "Europe/Zurich",
+        "rooms": [
+          {
+            "id": 1,
+            "name": "Stage A",
+            "color": "#a3d9ff",
+            "activities": [
+              {
+                "id": 1001,
+                "name": "3x3x3 Cube, Round 1",
+                "activityCode": "333-r1",
+                "startTime": "2026-01-10T08:00:00Z",
+                "endTime": "2026-01-10T09:00:00Z",
+                "childActivities": [
+                  {
+                    "id": 1002,
+                    "name": "3x3x3 Cube, Round 1, Group 1",
+                    "activityCode": "333-r1-g1",
+                    "startTime": "2026-01-10T08:00:00Z",
+                    "endTime": "2026-01-10T08:30:00Z",
+                    "childActivities": []
+                  },
+                  {
+                    "id": 1003,
+                    "name": "3x3x3 Cube, Round 1, Group 3",
+                    "activityCode": "333-r1-g3",
+                    "startTime": "2026-01-10T08:30:00Z",
+                    "endTime": "2026-01-10T09:00:00Z",
+                    "childActivities": []
+                  }
+                ]
+              },
+              {
+                "id": 1010,
+                "name": "4x4x4 Cube, Round 1",
+                "activityCode": "444-r1",
+                "startTime": "2026-01-10T09:00:00Z",
+                "endTime": "2026-01-10T10:00:00Z",
+                "childActivities": [
+                  {
+                    "id": 1011,
+                    "name": "4x4x4 Cube, Round 1, Group 1",
+                    "activityCode": "444-r1-g1",
+                    "startTime": "2026-01-10T09:00:00Z",
+                    "endTime": "2026-01-10T09:30:00Z",
+                    "childActivities": []
+                  },
+                  {
+                    "id": 1012,
+                    "name": "4x4x4 Cube, Round 1, Group 3",
+                    "activityCode": "444-r1-g3",
+                    "startTime": "2026-01-10T09:30:00Z",
+                    "endTime": "2026-01-10T10:00:00Z",
+                    "childActivities": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": 2,
+            "name": "Stage B",
+            "color": "#ffd7a3",
+            "activities": [
+              {
+                "id": 2001,
+                "name": "3x3x3 Cube, Round 1",
+                "activityCode": "333-r1",
+                "startTime": "2026-01-10T08:00:00Z",
+                "endTime": "2026-01-10T09:00:00Z",
+                "childActivities": [
+                  {
+                    "id": 2002,
+                    "name": "3x3x3 Cube, Round 1, Group 2",
+                    "activityCode": "333-r1-g2",
+                    "startTime": "2026-01-10T08:00:00Z",
+                    "endTime": "2026-01-10T08:30:00Z",
+                    "childActivities": []
+                  },
+                  {
+                    "id": 2003,
+                    "name": "3x3x3 Cube, Round 1, Group 4",
+                    "activityCode": "333-r1-g4",
+                    "startTime": "2026-01-10T08:30:00Z",
+                    "endTime": "2026-01-10T09:00:00Z",
+                    "childActivities": []
+                  }
+                ]
+              },
+              {
+                "id": 2010,
+                "name": "4x4x4 Cube, Round 1",
+                "activityCode": "444-r1",
+                "startTime": "2026-01-10T09:00:00Z",
+                "endTime": "2026-01-10T10:00:00Z",
+                "childActivities": [
+                  {
+                    "id": 2011,
+                    "name": "4x4x4 Cube, Round 1, Group 2",
+                    "activityCode": "444-r1-g2",
+                    "startTime": "2026-01-10T09:00:00Z",
+                    "endTime": "2026-01-10T09:30:00Z",
+                    "childActivities": []
+                  },
+                  {
+                    "id": 2012,
+                    "name": "4x4x4 Cube, Round 1, Group 4",
+                    "activityCode": "444-r1-g4",
+                    "startTime": "2026-01-10T09:30:00Z",
+                    "endTime": "2026-01-10T10:00:00Z",
+                    "childActivities": []
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

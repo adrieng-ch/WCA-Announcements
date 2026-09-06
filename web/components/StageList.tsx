@@ -1,0 +1,54 @@
+"use client";
+
+import Link from "next/link";
+import { useLiveState } from "@/lib/useLiveState";
+
+export function StageList() {
+  const { state } = useLiveState();
+  const rooms = state?.rooms ?? [];
+
+  return (
+    <main className="mx-auto max-w-2xl px-5 py-16">
+      <h1 className="text-xl font-bold">{state?.competition_id ?? "Live announcements"}</h1>
+      <p className="mt-1 text-sm text-neutral-500">
+        {rooms.length
+          ? `${rooms.length} stages · times in ${state?.timezone ?? "venue time"}`
+          : "No competition loaded yet."}
+      </p>
+
+      <div className="mt-6 space-y-2.5">
+        {rooms.map((r) => {
+          const live = r.current && r.current.actual_start;
+          const total = r.counts.done + r.counts.pending + (r.current ? 1 : 0);
+          return (
+            <Link
+              key={r.room_id}
+              href={`/display/${r.room_id}`}
+              className="flex items-center justify-between gap-3 rounded-xl border border-neutral-300 bg-white px-4 py-3.5 transition-colors hover:border-blue-500 dark:border-neutral-700 dark:bg-neutral-900"
+            >
+              <span>
+                <strong className="font-semibold">{r.room_name}</strong>
+                <br />
+                <span className={`text-xs ${live ? "text-emerald-600 dark:text-emerald-400" : "text-neutral-500"}`}>
+                  now: {r.current ? r.current.name : "not started"}
+                </span>
+              </span>
+              <span className="tabular-nums text-xs text-neutral-500">
+                {r.counts.done} / {total}
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+
+      <div className="mt-6 flex gap-4 text-sm">
+        <Link href="/admin" className="text-blue-600 dark:text-blue-400">
+          Organizer console →
+        </Link>
+        <Link href="/setup" className="text-blue-600 dark:text-blue-400">
+          Change competition
+        </Link>
+      </div>
+    </main>
+  );
+}

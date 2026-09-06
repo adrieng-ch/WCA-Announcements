@@ -1,0 +1,429 @@
+package engine
+
+import (
+	"context"
+	"encoding/csv"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"wcaannounce/internal/store"
+)
+
+// ---- report DTOs ----
+
+type ReportActivity struct {
+	Room                string   `json:"room"`
+	ActivityCode        string   `json:"activity_code"`
+	Name                string   `json:"name"`
+	RoundCode           *string  `json:"round_code"`
+	GroupNumber         *int32   `json:"group_number"`
+	RoundName           string   `json:"round_name"`
+	IsRound             bool     `json:"is_round"`
+	Status              string   `json:"status"`
+	Ran                 bool     `json:"ran"`
+	StillRunning        bool     `json:"still_running"`
+	ScheduledStartUTC   string   `json:"scheduled_start_utc"`
+	ScheduledEndUTC     string   `json:"scheduled_end_utc"`
+	ActualStartUTC      *string  `json:"actual_start_utc"`
+	ActualEndUTC        *string  `json:"actual_end_utc"`
+	ScheduledStartLocal string   `json:"scheduled_start_local"`
+	ActualStartLocal    *string  `json:"actual_start_local"`
+	ScheduledEndLocal   string   `json:"scheduled_end_local"`
+	ActualEndLocal      *string  `json:"actual_end_local"`
+	StartDeltaMin       *float64 `json:"start_delta_min"`
+	EndDeltaMin         *float64 `json:"end_delta_min"`
+	PlannedDurationMin  *float64 `json:"planned_duration_min"`
+	ActualDurationMin   *float64 `json:"actual_duration_min"`
+	DurationDeltaMin    *float64 `json:"duration_delta_min"`
+}
+
+type Stats struct {
+	N         int     `json:"n"`
+	MeanMin   float64 `json:"mean_min"`
+	MedianMin float64 `json:"median_min"`
+	MinMin    float64 `json:"min_min"`
+	MaxMin    float64 `json:"max_min"`
+}
+
+type RoomSummary struct {
+	Room                  string   `json:"room"`
+	Activities            int      `json:"activities"`
+	Ran                   int      `json:"ran"`
+	NotRun                int      `json:"not_run"`
+	FirstActualStartLocal *string  `json:"first_actual_start_local"`
+	LastActualEndLocal    *string  `json:"last_actual_end_local"`
+	PlannedWindowMin      *float64 `json:"planned_window_min"`
+	ActualWindowMin       *float64 `json:"actual_window_min"`
+	StartDelta            *Stats   `json:"start_delta"`
+	DurationDelta         *Stats   `json:"duration_delta"`
+}
+
+type BiggestSlip struct {
+	Room           string  `json:"room"`
+	Name           string  `json:"name"`
+	StartedLateMin float64 `json:"started_late_min"`
+}
+
+type Overall struct {
+	Activities   int          `json:"activities"`
+	Ran          int          `json:"ran"`
+	NotRun       int          `json:"not_run"`
+	StillRunning int          `json:"still_running"`
+	StartDelta   *Stats       `json:"start_delta"`
+	BiggestSlip  *BiggestSlip `json:"biggest_slip"`
+}
+
+type LogEntryDTO struct {
+	Room            string `json:"room"`
+	ActivityCode    string `json:"activity_code"`
+	Name            string `json:"name"`
+	Action          string `json:"action"`
+	OccurredAtUTC   string `json:"occurred_at_utc"`
+	OccurredAtLocal string `json:"occurred_at_local"`
+}
+
+type Report struct {
+	CompetitionID string           `json:"competition_id"`
+	Timezone      string           `json:"timezone"`
+	GeneratedAt   string           `json:"generated_at"`
+	Complete      bool             `json:"complete"`
+	Rooms         []RoomSummary    `json:"rooms"`
+	Overall       Overall          `json:"overall"`
+	Activities    []ReportActivity `json:"activities"`
+	OperatorLog   []LogEntryDTO    `json:"operator_log"`
+}
+
+// ---- helpers ----
+
+func round1(f float64) float64 { return math.Round(f*10) / 10 }
+
+func deltaMin(a, b *time.Time) *float64 {
+	if a == nil || b == nil {
+		return nil
+	}
+	v := round1(a.Sub(*b).Minutes())
+	return &v
+}
+
+func fmtLocal(t *time.Time, loc *time.Location) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.In(loc).Format("Mon 2006-01-02 15:04")
+	return &s
+}
+
+func statsOf(vals []*float64) *Stats {
+	var xs []float64
+	for _, v := range vals {
+		if v != nil {
+			xs = append(xs, *v)
+		}
+	}
+	if len(xs) == 0 {
+		return nil
+	}
+	sort.Float64s(xs)
+	var sum float64
+	for _, x := range xs {
+		sum += x
+	}
+	var median float64
+	if n := len(xs); n%2 == 1 {
+		median = xs[n/2]
+	} else {
+		median = (xs[n/2-1] + xs[n/2]) / 2
+	}
+	return &Stats{
+		N: len(xs), MeanMin: round1(sum / float64(len(xs))), MedianMin: round1(median),
+		MinMin: round1(xs[0]), MaxMin: round1(xs[len(xs)-1]),
+	}
+}
+
+// ScheduleReport builds the end-of-competition planned-vs-actual export.
+// Positive deltas mean LATE. Durations are in minutes.
+func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, error) {
+	if at.IsZero() {
+		at = now()
+	}
+	meta, err := s.Meta(ctx)
+	if err != nil {
+		return nil, err
+	}
+	loc, err := time.LoadLocation(meta["timezone"])
+	if err != nil || loc == nil {
+		loc = time.UTC
+	}
+
+	rows, err := s.AllActivities(ctx)
+	if err != nil {
+		return nil, err
+	}
+	acts := make([]ReportActivity, 0, len(rows))
+	for i := range rows {
+		a := rows[i]
+		ss, se, as, ae := a.ScheduledStart, a.ScheduledEnd, a.ActualStart, a.ActualEnd
+		stillRunning := a.Status == "current"
+		var effEnd *time.Time
+		if ae != nil {
+			effEnd = ae
+		} else if stillRunning {
+			t := at
+			effEnd = &t
+		}
+		plannedDur := deltaMin(&se, &ss)
+		actualDur := deltaMin(effEnd, as)
+		var durDelta *float64
+		if plannedDur != nil && actualDur != nil {
+			v := round1(*actualDur - *plannedDur)
+			durDelta = &v
+		}
+		acts = append(acts, ReportActivity{
+			Room: a.RoomName, ActivityCode: a.ActivityCode, Name: a.Name,
+			RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: roundNameOf(a),
+			IsRound: a.IsRound, Status: a.Status, Ran: as != nil, StillRunning: stillRunning,
+			ScheduledStartUTC: iso(ss), ScheduledEndUTC: iso(se),
+			ActualStartUTC: isop(as), ActualEndUTC: isop(ae),
+			ScheduledStartLocal: *fmtLocal(&ss, loc), ScheduledEndLocal: *fmtLocal(&se, loc),
+			ActualStartLocal: fmtLocal(as, loc), ActualEndLocal: fmtLocal(ae, loc),
+			StartDeltaMin: deltaMin(as, &ss), EndDeltaMin: deltaMin(effEnd, &se),
+			PlannedDurationMin: plannedDur, ActualDurationMin: actualDur, DurationDeltaMin: durDelta,
+		})
+	}
+
+	logRows, err := s.OperatorLog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	logs := make([]LogEntryDTO, 0, len(logRows))
+	for _, e := range logRows {
+		t := e.OccurredAt
+		local := ""
+		if l := fmtLocal(&t, loc); l != nil {
+			local = *l
+		}
+		logs = append(logs, LogEntryDTO{
+			Room: e.RoomName, ActivityCode: e.ActivityCode, Name: e.ActivityName,
+			Action: e.Action, OccurredAtUTC: iso(t), OccurredAtLocal: local,
+		})
+	}
+
+	complete := len(acts) > 0
+	for _, a := range acts {
+		if a.Status != "done" {
+			complete = false
+			break
+		}
+	}
+
+	return &Report{
+		CompetitionID: meta["competition_id"], Timezone: meta["timezone"],
+		GeneratedAt: iso(at), Complete: complete,
+		Rooms: roomSummaries(acts, loc), Overall: overallSummary(acts),
+		Activities: acts, OperatorLog: logs,
+	}, nil
+}
+
+func parseISO(s *string) *time.Time {
+	if s == nil {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, *s)
+	if err != nil {
+		return nil
+	}
+	return &t
+}
+
+func roomSummaries(acts []ReportActivity, loc *time.Location) []RoomSummary {
+	names := map[string]bool{}
+	var order []string
+	for _, a := range acts {
+		if !names[a.Room] {
+			names[a.Room] = true
+			order = append(order, a.Room)
+		}
+	}
+	sort.Strings(order)
+
+	var out []RoomSummary
+	for _, room := range order {
+		var rows, ran []ReportActivity
+		for _, a := range acts {
+			if a.Room != room {
+				continue
+			}
+			rows = append(rows, a)
+			if a.Ran {
+				ran = append(ran, a)
+			}
+		}
+		var starts, ends, schedStarts, schedEnds []*time.Time
+		for _, a := range rows {
+			s := parseISO(&a.ScheduledStartUTC)
+			e := parseISO(&a.ScheduledEndUTC)
+			schedStarts = append(schedStarts, s)
+			schedEnds = append(schedEnds, e)
+		}
+		for _, a := range ran {
+			starts = append(starts, parseISO(a.ActualStartUTC))
+			if a.ActualEndUTC != nil {
+				ends = append(ends, parseISO(a.ActualEndUTC))
+			}
+		}
+		sd := statsOf(collect(ran, func(a ReportActivity) *float64 { return a.StartDeltaMin }))
+		dd := statsOf(collect(ran, func(a ReportActivity) *float64 { return a.DurationDeltaMin }))
+		sum := RoomSummary{
+			Room: room, Activities: len(rows), Ran: len(ran), NotRun: len(rows) - len(ran),
+			StartDelta: sd, DurationDelta: dd,
+		}
+		if mn := minTime(starts); mn != nil {
+			sum.FirstActualStartLocal = fmtLocal(mn, loc)
+		}
+		if mx := maxTime(ends); mx != nil {
+			sum.LastActualEndLocal = fmtLocal(mx, loc)
+		}
+		if a, b := minTime(schedStarts), maxTime(schedEnds); a != nil && b != nil {
+			sum.PlannedWindowMin = deltaMin(b, a)
+		}
+		if a, b := minTime(starts), maxTime(ends); a != nil && b != nil {
+			sum.ActualWindowMin = deltaMin(b, a)
+		}
+		out = append(out, sum)
+	}
+	return out
+}
+
+func overallSummary(acts []ReportActivity) Overall {
+	var ran []ReportActivity
+	notRun, still := 0, 0
+	for _, a := range acts {
+		if a.Ran {
+			ran = append(ran, a)
+		}
+		if a.Status == "pending" {
+			notRun++
+		}
+		if a.StillRunning {
+			still++
+		}
+	}
+	o := Overall{
+		Activities: len(acts), Ran: len(ran), NotRun: notRun, StillRunning: still,
+		StartDelta: statsOf(collect(ran, func(a ReportActivity) *float64 { return a.StartDeltaMin })),
+	}
+	var worst *ReportActivity
+	for i := range ran {
+		if ran[i].StartDeltaMin == nil {
+			continue
+		}
+		if worst == nil || (*ran[i].StartDeltaMin) > *worst.StartDeltaMin {
+			worst = &ran[i]
+		}
+	}
+	if worst != nil && worst.StartDeltaMin != nil {
+		o.BiggestSlip = &BiggestSlip{Room: worst.Room, Name: worst.Name, StartedLateMin: *worst.StartDeltaMin}
+	}
+	return o
+}
+
+func collect(xs []ReportActivity, f func(ReportActivity) *float64) []*float64 {
+	out := make([]*float64, 0, len(xs))
+	for _, x := range xs {
+		out = append(out, f(x))
+	}
+	return out
+}
+
+func minTime(ts []*time.Time) *time.Time {
+	var m *time.Time
+	for _, t := range ts {
+		if t == nil {
+			continue
+		}
+		if m == nil || t.Before(*m) {
+			m = t
+		}
+	}
+	return m
+}
+
+func maxTime(ts []*time.Time) *time.Time {
+	var m *time.Time
+	for _, t := range ts {
+		if t == nil {
+			continue
+		}
+		if m == nil || t.After(*m) {
+			m = t
+		}
+	}
+	return m
+}
+
+// ---- CSV ----
+
+func f2s(v *float64) string {
+	if v == nil {
+		return ""
+	}
+	return strconv.FormatFloat(*v, 'f', -1, 64)
+}
+
+func s2s(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+
+var reportCSVCols = []string{
+	"room", "activity_code", "name", "round_code", "group_number", "is_round", "status",
+	"scheduled_start_local", "actual_start_local", "start_delta_min",
+	"scheduled_end_local", "actual_end_local", "end_delta_min",
+	"planned_duration_min", "actual_duration_min", "duration_delta_min",
+	"scheduled_start_utc", "actual_start_utc", "scheduled_end_utc", "actual_end_utc",
+}
+
+func ReportCSV(ctx context.Context, s store.Store, at time.Time) (string, error) {
+	rep, err := ScheduleReport(ctx, s, at)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	w := csv.NewWriter(&b)
+	_ = w.Write(reportCSVCols)
+	for _, a := range rep.Activities {
+		grp := ""
+		if a.GroupNumber != nil {
+			grp = itoa(int(*a.GroupNumber))
+		}
+		_ = w.Write([]string{
+			a.Room, a.ActivityCode, a.Name, s2s(a.RoundCode), grp, strconv.FormatBool(a.IsRound), a.Status,
+			a.ScheduledStartLocal, s2s(a.ActualStartLocal), f2s(a.StartDeltaMin),
+			a.ScheduledEndLocal, s2s(a.ActualEndLocal), f2s(a.EndDeltaMin),
+			f2s(a.PlannedDurationMin), f2s(a.ActualDurationMin), f2s(a.DurationDeltaMin),
+			a.ScheduledStartUTC, s2s(a.ActualStartUTC), a.ScheduledEndUTC, s2s(a.ActualEndUTC),
+		})
+	}
+	w.Flush()
+	return b.String(), w.Error()
+}
+
+func LogCSV(ctx context.Context, s store.Store) (string, error) {
+	rep, err := ScheduleReport(ctx, s, time.Time{})
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	w := csv.NewWriter(&b)
+	_ = w.Write([]string{"occurred_at_local", "room", "action", "activity_code", "name", "occurred_at_utc"})
+	for _, e := range rep.OperatorLog {
+		_ = w.Write([]string{e.OccurredAtLocal, e.Room, e.Action, e.ActivityCode, e.Name, e.OccurredAtUTC})
+	}
+	w.Flush()
+	return b.String(), w.Error()
+}

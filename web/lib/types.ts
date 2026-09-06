@@ -1,0 +1,135 @@
+// Mirrors the Go DTOs (internal/engine).
+
+export interface Activity {
+  activity_id: number;
+  activity_code: string;
+  name: string;
+  is_round: boolean;
+  scheduled_start: string;
+  scheduled_end: string;
+  status: "pending" | "current" | "done";
+  actual_start: string | null;
+  actual_end: string | null;
+  round_code: string | null;
+  group_number: number | null;
+  round_name: string;
+  group_index?: number;
+  group_count?: number;
+  group_label?: string;
+}
+
+export interface SiblingStatus {
+  basis: "current" | "next_pending" | null;
+  round_code: string | null;
+  solo: boolean;
+  in_sync: boolean;
+  siblings: { room: string; round_code: string | null; synced: boolean }[];
+  waiting_on: string[];
+}
+
+export interface RoomView {
+  room_id: number;
+  room_name: string;
+  current: Activity | null;
+  next_up: Activity[];
+  counts: { done: number; pending: number };
+  can_revert: boolean;
+  sibling_status: SiblingStatus;
+}
+
+export interface Mismatch {
+  round_code: string;
+  local_start: string;
+  rooms: string[];
+}
+
+export interface FullState {
+  competition_id: string;
+  timezone: string;
+  schedule_errors: Mismatch[];
+  generated_at: string;
+  rooms: RoomView[];
+}
+
+export interface Session {
+  wca_configured: boolean;
+  wca_origin: string;
+  logged_in: boolean;
+  user: { id: number; name: string; wca_id: string; avatar: string } | null;
+  competition: { id: string; timezone: string; rooms: number } | null;
+}
+
+export interface Competition {
+  id: string;
+  name: string;
+  start_date: string;
+  end_date: string;
+  city: string;
+  country: string;
+}
+
+export interface Stats {
+  n: number;
+  mean_min: number;
+  median_min: number;
+  min_min: number;
+  max_min: number;
+}
+
+export interface ReportActivity {
+  room: string;
+  activity_code: string;
+  name: string;
+  round_code: string | null;
+  group_number: number | null;
+  round_name: string;
+  is_round: boolean;
+  status: string;
+  ran: boolean;
+  still_running: boolean;
+  scheduled_start_local: string;
+  actual_start_local: string | null;
+  scheduled_end_local: string;
+  actual_end_local: string | null;
+  start_delta_min: number | null;
+  end_delta_min: number | null;
+  planned_duration_min: number | null;
+  actual_duration_min: number | null;
+  duration_delta_min: number | null;
+}
+
+export interface RoomSummary {
+  room: string;
+  activities: number;
+  ran: number;
+  not_run: number;
+  planned_window_min: number | null;
+  actual_window_min: number | null;
+  start_delta: Stats | null;
+  duration_delta: Stats | null;
+}
+
+export interface Report {
+  competition_id: string;
+  timezone: string;
+  generated_at: string;
+  complete: boolean;
+  rooms: RoomSummary[];
+  overall: {
+    activities: number;
+    ran: number;
+    not_run: number;
+    still_running: number;
+    start_delta: Stats | null;
+    biggest_slip: { room: string; name: string; started_late_min: number } | null;
+  };
+  activities: ReportActivity[];
+  operator_log: {
+    room: string;
+    activity_code: string;
+    name: string;
+    action: string;
+    occurred_at_utc: string;
+    occurred_at_local: string;
+  }[];
+}

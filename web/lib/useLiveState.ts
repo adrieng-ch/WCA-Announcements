@@ -1,0 +1,52 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { FullState } from "./types";
+
+type Status = "connecting" | "live" | "reconnecting";
+
+/**
+ * Subscribes to the SSE stream and re-renders on every push, plus a 10s tick
+ * so relative "running Xm" labels stay fresh while nothing is advancing.
+ */
+export function useLiveState(): { state: FullState | null; status: Status } {
+  const [state, setState] = useState<FullState | null>(null);
+  const [status, setStatus] = useState<Status>("connecting");
+  const latest = useRef<FullState | null>(null);
+  const [, force] = useState(0);
+
+  useEffect(() => {
+    let es: EventSource | null = null;
+    let stopped = false;
+
+    const connect = () => {
+      es = new EventSource("/api/events");
+      es.onopen = () => setStatus("live");
+      es.onmessage = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.data) as FullState;
+          latest.current = parsed;
+          setState(parsed);
+        } catch {
+          /* ignore malformed frame */
+        }
+      };
+      es.onerror = () => {
+        setStatus("reconnecting");
+        es?.close();
+        if (!stopped) setTimeout(connect, 2000);
+      };
+    };
+    connect();
+
+    const tick = setInterval(() => force((n) => n + 1), 10000);
+
+    return () => {
+      stopped = true;
+      es?.close();
+      clearInterval(tick);
+    };
+  }, []);
+
+  return { state, status };
+}

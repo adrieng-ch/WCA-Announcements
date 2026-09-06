@@ -1,0 +1,187 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { getReport } from "@/lib/api";
+import { deltaLabel } from "@/lib/format";
+import type { Report, ReportActivity } from "@/lib/types";
+
+const deltaCls = { late: "text-red-600 dark:text-red-400 font-semibold", early: "text-emerald-600 dark:text-emerald-400", flat: "text-neutral-500" };
+
+function Delta({ v }: { v: number | null }) {
+  const d = deltaLabel(v);
+  return <span className={`tabular-nums ${deltaCls[d.cls]}`}>{d.text}</span>;
+}
+
+function num(v: number | null, unit = "") {
+  return v === null || v === undefined ? <span className="text-neutral-500">—</span> : `${v}${unit}`;
+}
+
+export function ReportView() {
+  const [rep, setRep] = useState<Report | null>(null);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    getReport()
+      .then(setRep)
+      .catch((e) => setErr(String(e)));
+  }, []);
+
+  if (err) return <div className="p-8 text-sm text-red-600">Could not load report: {err}</div>;
+  if (!rep) return <div className="p-8 text-sm text-neutral-500">Loading…</div>;
+
+  const o = rep.overall;
+  const slip = o.biggest_slip;
+  const byRoom = new Map<string, ReportActivity[]>();
+  for (const a of rep.activities) {
+    if (!byRoom.has(a.room)) byRoom.set(a.room, []);
+    byRoom.get(a.room)!.push(a);
+  }
+
+  return (
+    <div>
+      <header className="flex flex-wrap items-baseline gap-3 border-b border-neutral-300 bg-white px-5 py-3.5 dark:border-neutral-700 dark:bg-neutral-900">
+        <h1 className="text-[15px] font-semibold">{(rep.competition_id || "Competition") + " — planned vs actual"}</h1>
+        <span className="text-[12.5px] text-neutral-500">
+          generated {rep.generated_at.replace("T", " ").replace(/\..*/, "")} UTC · times in {rep.timezone || "venue tz"}
+        </span>
+        <span className="flex-1" />
+        <a href="/api/report.csv" className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400">
+          Download CSV
+        </a>
+        <a href="/api/log.csv" className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400">
+          Operator log CSV
+        </a>
+        <Link href="/admin" className="text-sm text-blue-600 dark:text-blue-400">
+          Console
+        </Link>
+      </header>
+
+      <main className="mx-auto max-w-5xl p-5">
+        {!rep.complete && (
+          <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-400">
+            ⚠ Provisional report —{" "}
+            {[
+              o.not_run ? `${o.not_run} not run yet` : "",
+              o.still_running ? `${o.still_running} still marked in progress (use "Finish" on the console)` : "",
+            ]
+              .filter(Boolean)
+              .join(", ") || "competition not finished"}
+            . Re-open this page once the competition is over.
+          </div>
+        )}
+
+        <div className="mb-5 flex flex-wrap gap-3">
+          <Tile k="Activities run" v={`${o.ran} / ${o.activities}`} sub={o.not_run ? `${o.not_run} skipped` : ""} />
+          <Tile k="Mean start delay" v={o.start_delta ? `${o.start_delta.mean_min > 0 ? "+" : ""}${o.start_delta.mean_min}m` : "—"} />
+          <Tile k="Median start delay" v={o.start_delta ? `${o.start_delta.median_min > 0 ? "+" : ""}${o.start_delta.median_min}m` : "—"} />
+          {slip && <Tile k="Biggest slip" v={`+${slip.started_late_min}m`} sub={`${slip.name} · ${slip.room}`} />}
+        </div>
+
+        {rep.rooms.map((rm) => {
+          const sd = rm.start_delta;
+          const meta = [
+            `ran ${rm.ran}/${rm.activities}`,
+            sd ? `mean start ${sd.mean_min > 0 ? "+" : ""}${sd.mean_min}m` : "",
+            sd ? `worst +${sd.max_min}m` : "",
+            rm.actual_window_min != null && rm.planned_window_min != null
+              ? `ran ${Math.round(rm.actual_window_min - rm.planned_window_min)}m vs plan`
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <section key={rm.room} className="mb-4 overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900">
+              <h2 className="flex items-baseline justify-between gap-3 border-b border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800">
+                <span>{rm.room}</span>
+                <span className="text-[12.5px] font-normal text-neutral-500">{meta}</span>
+              </h2>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] text-[13px]">
+                  <thead>
+                    <tr className="text-[11px] uppercase tracking-wide text-neutral-400">
+                      <Th>Activity</Th>
+                      <Th>Planned start</Th>
+                      <Th>Actual start</Th>
+                      <Th right>Δ start</Th>
+                      <Th right>Plan dur</Th>
+                      <Th right>Actual dur</Th>
+                      <Th right>Δ dur</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(byRoom.get(rm.room) ?? []).map((a, i) => (
+                      <tr key={i} className={a.ran ? "" : "text-neutral-400"}>
+                        <Td>
+                          {a.group_number != null ? a.round_name : a.name}
+                          {a.group_number != null && <span className="ml-1 text-neutral-500">G{a.group_number}</span>}
+                          {!a.ran && " — not run"}
+                        </Td>
+                        <Td>{a.scheduled_start_local}</Td>
+                        <Td>{a.actual_start_local ?? <span className="text-neutral-500">—</span>}</Td>
+                        <Td right>
+                          <Delta v={a.start_delta_min} />
+                        </Td>
+                        <Td right>{num(a.planned_duration_min, "m")}</Td>
+                        <Td right>{num(a.actual_duration_min, "m")}</Td>
+                        <Td right>
+                          <Delta v={a.duration_delta_min} />
+                        </Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          );
+        })}
+
+        <details className="mt-2">
+          <summary className="cursor-pointer text-sm text-blue-600 dark:text-blue-400">
+            Operator log ({rep.operator_log.length} advance/finish/revert actions)
+          </summary>
+          <section className="mt-2 overflow-x-auto rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900">
+            <table className="w-full min-w-[560px] text-[13px]">
+              <thead>
+                <tr className="text-[11px] uppercase tracking-wide text-neutral-400">
+                  <Th>Time</Th>
+                  <Th>Room</Th>
+                  <Th>Action</Th>
+                  <Th>Activity</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {rep.operator_log.map((e, i) => (
+                  <tr key={i}>
+                    <Td>{e.occurred_at_local || e.occurred_at_utc}</Td>
+                    <Td>{e.room}</Td>
+                    <Td>{e.action}</Td>
+                    <Td>{e.name}</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </details>
+      </main>
+    </div>
+  );
+}
+
+function Tile({ k, v, sub }: { k: string; v: string; sub?: string }) {
+  return (
+    <div className="min-w-[150px] rounded-xl border border-neutral-300 bg-white px-4 py-3 dark:border-neutral-700 dark:bg-neutral-900">
+      <div className="text-[11px] uppercase tracking-wider text-neutral-400">{k}</div>
+      <div className="mt-0.5 text-xl font-bold">
+        {v} {sub && <span className="text-xs font-normal text-neutral-500">{sub}</span>}
+      </div>
+    </div>
+  );
+}
+
+function Th({ children, right }: { children: React.ReactNode; right?: boolean }) {
+  return <th className={`whitespace-nowrap border-b border-neutral-200 px-3 py-1.5 font-semibold dark:border-neutral-800 ${right ? "text-right" : "text-left"}`}>{children}</th>;
+}
+function Td({ children, right }: { children: React.ReactNode; right?: boolean }) {
+  return <td className={`whitespace-nowrap border-b border-neutral-200 px-3 py-1.5 dark:border-neutral-800 ${right ? "text-right tabular-nums" : "text-left"}`}>{children}</td>;
+}
