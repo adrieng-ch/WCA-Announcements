@@ -142,7 +142,11 @@ export interface Report {
     not_run: number;
     still_running: number;
     start_delta: Stats | null;
-    biggest_slip: { room: string; name: string; started_late_min: number } | null;
+    biggest_slip: {
+      room: string;
+      name: string;
+      started_late_min: number;
+    } | null;
   };
   activities: ReportActivity[];
   operator_log: {

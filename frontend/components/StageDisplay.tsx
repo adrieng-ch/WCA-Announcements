@@ -2,7 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { useLiveState } from "@/lib/useLiveState";
-import { fmtDay, fmtHM, human, minsSince, nowClock, soon, startedLateMin } from "@/lib/format";
+import {
+  fmtDay,
+  fmtHM,
+  human,
+  minsSince,
+  nowClock,
+  soon,
+  startedLateMin,
+} from "@/lib/format";
 import type { Assignments as AssignmentData } from "@/lib/types";
 
 // TV / projector view for one stage. Dark, large type, one accent.
@@ -13,16 +21,21 @@ export function StageDisplay({ roomId }: { roomId: number }) {
 
   const [clock, setClock] = useState(() => nowClock(tz));
   useEffect(() => {
-    const t = setInterval(() => setClock(nowClock(state?.timezone ?? "UTC")), 15000);
+    const t = setInterval(
+      () => setClock(nowClock(state?.timezone ?? "UTC")),
+      15000,
+    );
     return () => clearInterval(t);
   }, [state?.timezone]);
 
   // Name the browser tab so an operator running several TV feeds can tell them apart.
   useEffect(() => {
-    if (room?.room_name) document.title = `${room.room_name} — ${state?.competition_id ?? "WCA"}`;
+    if (room?.room_name)
+      document.title = `${room.room_name} — ${state?.competition_id ?? "WCA"}`;
   }, [room?.room_name, state?.competition_id]);
 
-  const chip = "rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1 text-[0.82em] text-neutral-300 whitespace-nowrap";
+  const chip =
+    "rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1 text-[0.82em] text-neutral-300 whitespace-nowrap";
 
   let now: React.ReactNode = "—";
   const chips: React.ReactNode[] = [];
@@ -31,21 +44,65 @@ export function StageDisplay({ roomId }: { roomId: number }) {
   if (room?.current) {
     const a = room.current;
     now = a.group_label ? a.round_name : a.name;
-    if (a.group_label) chips.push(<span key="g" className={chip}>{a.group_label}</span>);
+    if (a.group_label)
+      chips.push(
+        <span key="g" className={chip}>
+          {a.group_label}
+        </span>,
+      );
     if (a.actual_start) {
-      chips.push(<span key="run" className={chip}>Running {human(minsSince(a.actual_start))}</span>);
+      chips.push(
+        <span key="run" className={chip}>
+          Running {human(minsSince(a.actual_start))}
+        </span>,
+      );
       const late = startedLateMin(a);
       if (Math.abs(late) <= 180) {
-        if (late >= 1.5) chips.push(<span key="l" className={`${chip} text-amber-400 border-amber-900`}>Started {human(late)} late</span>);
-        else if (late <= -1.5) chips.push(<span key="e" className={`${chip} text-emerald-400 border-emerald-900`}>Started {human(late)} early</span>);
-        else chips.push(<span key="o" className={`${chip} text-emerald-400 border-emerald-900`}>Started on time</span>);
+        if (late >= 1.5)
+          chips.push(
+            <span key="l" className={`${chip} text-amber-400 border-amber-900`}>
+              Started {human(late)} late
+            </span>,
+          );
+        else if (late <= -1.5)
+          chips.push(
+            <span
+              key="e"
+              className={`${chip} text-emerald-400 border-emerald-900`}
+            >
+              Started {human(late)} early
+            </span>,
+          );
+        else
+          chips.push(
+            <span
+              key="o"
+              className={`${chip} text-emerald-400 border-emerald-900`}
+            >
+              Started on time
+            </span>,
+          );
       }
-      const planned = (new Date(a.scheduled_end).getTime() - new Date(a.scheduled_start).getTime()) / 60000;
-      const pct = planned > 0 ? Math.min(140, (minsSince(a.actual_start) / planned) * 100) : 0;
+      const planned =
+        (new Date(a.scheduled_end).getTime() -
+          new Date(a.scheduled_start).getTime()) /
+        60000;
+      const pct =
+        planned > 0
+          ? Math.min(140, (minsSince(a.actual_start) / planned) * 100)
+          : 0;
       bar = { pct: Math.min(100, pct), over: pct > 100 };
     } else {
-      chips.push(<span key="s" className={chip}>Scheduled {fmtHM(a.scheduled_start, tz)}</span>);
-      chips.push(<span key="ns" className={`${chip} text-amber-400 border-amber-900`}>not marked started</span>);
+      chips.push(
+        <span key="s" className={chip}>
+          Scheduled {fmtHM(a.scheduled_start, tz)}
+        </span>,
+      );
+      chips.push(
+        <span key="ns" className={`${chip} text-amber-400 border-amber-900`}>
+          not marked started
+        </span>,
+      );
     }
   } else if (room) {
     now = room.counts.pending ? "Waiting to begin" : "Day complete";
@@ -65,7 +122,10 @@ export function StageDisplay({ roomId }: { roomId: number }) {
       cls: "text-amber-400",
     };
   } else if (ss && !ss.solo && ss.in_sync && ss.basis === "current") {
-    footer = { text: `✓ In sync with the other stage${ss.siblings.length > 1 ? "s" : ""}`, cls: "text-emerald-400" };
+    footer = {
+      text: `✓ In sync with the other stage${ss.siblings.length > 1 ? "s" : ""}`,
+      cls: "text-emerald-400",
+    };
   }
 
   return (
@@ -76,7 +136,9 @@ export function StageDisplay({ roomId }: { roomId: number }) {
         </div>
       )}
       <header className="flex items-center justify-between border-b border-neutral-800 px-[4vw] py-[2.4vh]">
-        <span className="text-[1.5em] font-bold tracking-tight">{room?.room_name ?? "—"}</span>
+        <span className="text-[1.5em] font-bold tracking-tight">
+          {room?.room_name ?? "—"}
+        </span>
         <span className="flex items-center gap-2 text-[1.1em] tabular-nums text-neutral-400">
           {clock}
           <span
@@ -91,10 +153,14 @@ export function StageDisplay({ roomId }: { roomId: number }) {
           <div className="mb-2 text-[0.68em] uppercase tracking-[0.3em] text-neutral-500">
             {room?.current?.is_round ? "On stage now" : "Now"}
           </div>
-          <div className={`text-[clamp(32px,6.4vw,88px)] font-extrabold leading-[1.04] ${room?.current ? "" : "text-neutral-600 font-semibold"}`}>
+          <div
+            className={`text-[clamp(32px,6.4vw,88px)] font-extrabold leading-[1.04] ${room?.current ? "" : "text-neutral-600 font-semibold"}`}
+          >
             {now}
           </div>
-          {chips.length > 0 && <div className="mt-3 flex flex-wrap gap-2.5">{chips}</div>}
+          {chips.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2.5">{chips}</div>
+          )}
           {bar && (
             <div className="mt-4 h-1.5 max-w-[min(70vw,900px)] overflow-hidden rounded bg-neutral-800">
               <div
@@ -108,10 +174,14 @@ export function StageDisplay({ roomId }: { roomId: number }) {
         <Assignments a={room?.assignments ?? null} />
 
         <section>
-          <div className="mb-2 text-[0.68em] uppercase tracking-[0.3em] text-neutral-500">Coming up</div>
+          <div className="mb-2 text-[0.68em] uppercase tracking-[0.3em] text-neutral-500">
+            Coming up
+          </div>
           <ul>
             {(room?.next_up ?? []).length === 0 && (
-              <li className="border-t border-neutral-800 py-2.5 text-neutral-500">Nothing scheduled after this.</li>
+              <li className="border-t border-neutral-800 py-2.5 text-neutral-500">
+                Nothing scheduled after this.
+              </li>
             )}
             {room?.next_up.map((a, i) => {
               const rel = i === 0 ? soon(a.scheduled_start, 720) : "";
@@ -121,12 +191,18 @@ export function StageDisplay({ roomId }: { roomId: number }) {
                   className={`flex items-baseline gap-6 border-t border-neutral-800 py-2.5 ${i === 0 ? "text-[1.15em] font-semibold text-neutral-50" : "text-[1.02em] text-neutral-400"}`}
                 >
                   <span className="min-w-[6.4em] tabular-nums text-neutral-500">
-                    <span className="mr-1.5 text-[0.85em] uppercase tracking-wider opacity-70">{fmtDay(a.scheduled_start, tz)}</span>
+                    <span className="mr-1.5 text-[0.85em] uppercase tracking-wider opacity-70">
+                      {fmtDay(a.scheduled_start, tz)}
+                    </span>
                     {fmtHM(a.scheduled_start, tz)}
                   </span>
                   <span>{a.name}</span>
                   {rel && (
-                    <span className={`ml-auto text-[0.8em] ${rel.includes("overdue") ? "text-amber-400" : "text-neutral-500"}`}>{rel}</span>
+                    <span
+                      className={`ml-auto text-[0.8em] ${rel.includes("overdue") ? "text-amber-400" : "text-neutral-500"}`}
+                    >
+                      {rel}
+                    </span>
                   )}
                 </li>
               );
@@ -135,7 +211,9 @@ export function StageDisplay({ roomId }: { roomId: number }) {
         </section>
       </main>
 
-      <footer className={`flex min-h-[3.2em] items-center border-t border-neutral-800 px-[4vw] py-[2.4vh] text-[1em] ${footer?.cls ?? "text-neutral-600"}`}>
+      <footer
+        className={`flex min-h-[3.2em] items-center border-t border-neutral-800 px-[4vw] py-[2.4vh] text-[1em] ${footer?.cls ?? "text-neutral-600"}`}
+      >
         {footer?.text ?? ""}
       </footer>
     </div>
@@ -148,40 +226,25 @@ export function StageDisplay({ roomId }: { roomId: number }) {
 function Assignments({ a }: { a: AssignmentData | null }) {
   if (!a) return null;
   const { competitors, scramblers, runners } = a;
-  if (competitors.length + scramblers.length + runners.length === 0) return null;
-
-  const CAP = 24; // keep the list from crowding out "Coming up" on a fixed screen
-  const shownCompetitors = competitors.slice(0, CAP);
-  const extra = competitors.length - shownCompetitors.length;
+  if (competitors.length + scramblers.length + runners.length === 0)
+    return null;
 
   const crew = (label: string, people: { name: string }[]) =>
     people.length === 0 ? null : (
       <span>
-        <span className="mr-2 text-[0.82em] uppercase tracking-[0.2em] text-neutral-600">{label}</span>
+        <span className="mr-2 text-[0.82em] uppercase tracking-[0.2em] text-neutral-600">
+          {label}
+        </span>
         {people.map((p) => p.name).join(" · ")}
       </span>
     );
 
   return (
     <section>
-      {competitors.length > 0 && (
-        <>
-          <div className="mb-2 text-[0.68em] uppercase tracking-[0.3em] text-neutral-500">
-            Competitors <span className="ml-1 text-neutral-600">({competitors.length})</span>
-          </div>
-          <div className="flex flex-wrap gap-x-6 gap-y-1.5 text-[clamp(15px,1.7vw,24px)] tabular-nums">
-            {shownCompetitors.map((c) => (
-              <span key={c.name} className="whitespace-nowrap">
-                {c.station != null && <span className="mr-1.5 text-neutral-500">{c.station}</span>}
-                {c.name}
-              </span>
-            ))}
-            {extra > 0 && <span className="text-neutral-500">+{extra} more</span>}
-          </div>
-        </>
-      )}
       {(scramblers.length > 0 || runners.length > 0) && (
-        <div className={`flex flex-wrap gap-x-10 gap-y-1 text-[clamp(13px,1.2vw,17px)] text-neutral-400 ${competitors.length > 0 ? "mt-3" : ""}`}>
+        <div
+          className={`flex flex-wrap gap-x-10 gap-y-1 text-[clamp(13px,1.2vw,17px)] text-neutral-400 ${competitors.length > 0 ? "mt-3" : ""}`}
+        >
           {crew("Scrambling", scramblers)}
           {crew("Running", runners)}
         </div>

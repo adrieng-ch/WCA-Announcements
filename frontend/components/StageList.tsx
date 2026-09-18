@@ -14,7 +14,9 @@ export function StageList() {
           Reconnecting to the live feed…
         </div>
       )}
-      <h1 className="text-xl font-bold">{state?.competition_id ?? "Live announcements"}</h1>
+      <h1 className="text-xl font-bold">
+        {state?.competition_id ?? "Live announcements"}
+      </h1>
       <p className="mt-1 text-sm text-neutral-500">
         {rooms.length
           ? `${rooms.length} stages · times in ${state?.timezone ?? "venue time"}`
@@ -41,7 +43,9 @@ export function StageList() {
               <span>
                 <strong className="font-semibold">{r.room_name}</strong>
                 <br />
-                <span className={`text-xs ${live ? "text-emerald-600 dark:text-emerald-400" : "text-neutral-500"}`}>
+                <span
+                  className={`text-xs ${live ? "text-emerald-600 dark:text-emerald-400" : "text-neutral-500"}`}
+                >
                   now: {nowLabel}
                 </span>
               </span>

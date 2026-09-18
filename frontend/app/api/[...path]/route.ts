@@ -4,9 +4,16 @@
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
-const PASS_RESPONSE_HEADERS = ["content-type", "content-disposition", "cache-control"];
+const PASS_RESPONSE_HEADERS = [
+  "content-type",
+  "content-disposition",
+  "cache-control",
+];
 
-async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> }) {
+async function proxy(
+  req: Request,
+  ctx: { params: Promise<{ path: string[] }> },
+) {
   const { path } = await ctx.params;
   const url = new URL(req.url);
   const target = `${API_URL}/api/${path.join("/")}${url.search}`;

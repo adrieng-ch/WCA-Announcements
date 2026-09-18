@@ -6,7 +6,11 @@ import { adjustTimes, getReport, getSession } from "@/lib/api";
 import { deltaLabel, fromDatetimeLocal, toDatetimeLocal } from "@/lib/format";
 import type { Report, ReportActivity, Session } from "@/lib/types";
 
-const deltaCls = { late: "text-red-600 dark:text-red-400 font-semibold", early: "text-emerald-600 dark:text-emerald-400", flat: "text-neutral-500" };
+const deltaCls = {
+  late: "text-red-600 dark:text-red-400 font-semibold",
+  early: "text-emerald-600 dark:text-emerald-400",
+  flat: "text-neutral-500",
+};
 
 function Delta({ v }: { v: number | null }) {
   const d = deltaLabel(v);
@@ -14,7 +18,11 @@ function Delta({ v }: { v: number | null }) {
 }
 
 function num(v: number | null, unit = "") {
-  return v === null || v === undefined ? <span className="text-neutral-500">—</span> : `${v}${unit}`;
+  return v === null || v === undefined ? (
+    <span className="text-neutral-500">—</span>
+  ) : (
+    `${v}${unit}`
+  );
 }
 
 function signed(v: number, unit = "m"): string {
@@ -42,12 +50,19 @@ export function ReportView() {
 
   useEffect(() => {
     void load();
-    getSession().then(setSession).catch(() => {});
+    getSession()
+      .then(setSession)
+      .catch(() => {});
   }, [load]);
 
   const canEdit = session?.is_operator !== false;
 
-  if (err) return <div className="p-8 text-sm text-red-600">Could not load report: {err}</div>;
+  if (err)
+    return (
+      <div className="p-8 text-sm text-red-600">
+        Could not load report: {err}
+      </div>
+    );
   if (!rep) return <div className="p-8 text-sm text-neutral-500">Loading…</div>;
 
   const rooms = rep.rooms ?? [];
@@ -64,7 +79,10 @@ export function ReportView() {
   if (rooms.length === 0) {
     return (
       <div className="p-8 text-sm text-neutral-500">
-        No competition loaded yet — nothing to report. <Link href="/setup" className="text-blue-600 dark:text-blue-400">Choose one →</Link>
+        No competition loaded yet — nothing to report.{" "}
+        <Link href="/setup" className="text-blue-600 dark:text-blue-400">
+          Choose one →
+        </Link>
       </div>
     );
   }
@@ -72,9 +90,12 @@ export function ReportView() {
   return (
     <div>
       <header className="flex flex-wrap items-baseline gap-3 border-b border-neutral-300 bg-white px-5 py-3.5 dark:border-neutral-700 dark:bg-neutral-900">
-        <h1 className="text-[15px] font-semibold">{(rep.competition_id || "Competition") + " — planned vs actual"}</h1>
+        <h1 className="text-[15px] font-semibold">
+          {(rep.competition_id || "Competition") + " — planned vs actual"}
+        </h1>
         <span className="text-[12.5px] text-neutral-500">
-          generated {rep.generated_at.replace("T", " ").replace(/\..*/, "")} UTC · times in {rep.timezone || "venue tz"}
+          generated {rep.generated_at.replace("T", " ").replace(/\..*/, "")} UTC
+          · times in {rep.timezone || "venue tz"}
         </span>
         <span className="flex-1" />
         <button
@@ -95,7 +116,10 @@ export function ReportView() {
         >
           Operator log CSV
         </a>
-        <Link href="/admin" className="print:hidden text-sm text-blue-600 dark:text-blue-400">
+        <Link
+          href="/admin"
+          className="print:hidden text-sm text-blue-600 dark:text-blue-400"
+        >
           Console
         </Link>
       </header>
@@ -106,7 +130,9 @@ export function ReportView() {
             ⚠ Provisional report —{" "}
             {[
               o.not_run ? `${o.not_run} not run yet` : "",
-              o.still_running ? `${o.still_running} still marked in progress (use "Finish" on the console)` : "",
+              o.still_running
+                ? `${o.still_running} still marked in progress (use "Finish" on the console)`
+                : "",
             ]
               .filter(Boolean)
               .join(", ") || "competition not finished"}
@@ -115,10 +141,26 @@ export function ReportView() {
         )}
 
         <div className="mb-5 flex flex-wrap gap-3">
-          <Tile k="Activities run" v={`${o.ran} / ${o.activities}`} sub={o.not_run ? `${o.not_run} skipped` : ""} />
-          <Tile k="Mean start delay" v={o.start_delta ? signed(o.start_delta.mean_min) : "—"} />
-          <Tile k="Median start delay" v={o.start_delta ? signed(o.start_delta.median_min) : "—"} />
-          {slip && <Tile k="Biggest slip" v={signed(slip.started_late_min)} sub={`${slip.name} · ${slip.room}`} />}
+          <Tile
+            k="Activities run"
+            v={`${o.ran} / ${o.activities}`}
+            sub={o.not_run ? `${o.not_run} skipped` : ""}
+          />
+          <Tile
+            k="Mean start delay"
+            v={o.start_delta ? signed(o.start_delta.mean_min) : "—"}
+          />
+          <Tile
+            k="Median start delay"
+            v={o.start_delta ? signed(o.start_delta.median_min) : "—"}
+          />
+          {slip && (
+            <Tile
+              k="Biggest slip"
+              v={signed(slip.started_late_min)}
+              sub={`${slip.name} · ${slip.room}`}
+            />
+          )}
         </div>
 
         {rooms.map((rm) => {
@@ -134,25 +176,38 @@ export function ReportView() {
             .filter(Boolean)
             .join(" · ");
           return (
-            <section key={rm.room} className="mb-4 overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900">
+            <section
+              key={rm.room}
+              className="mb-4 overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900"
+            >
               <h2 className="flex items-baseline justify-between gap-3 border-b border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800">
                 <span>{rm.room}</span>
-                <span className="text-[12.5px] font-normal text-neutral-500">{meta}</span>
+                <span className="text-[12.5px] font-normal text-neutral-500">
+                  {meta}
+                </span>
               </h2>
               <div className="overflow-x-auto print:overflow-visible">
-                <table className="w-full min-w-[560px] border-collapse text-[13px] print:min-w-0">
+                <table className="w-full min-w-140 border-collapse text-[13px] print:min-w-0">
                   <thead>
                     <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-wide text-neutral-400 dark:border-neutral-800">
                       <Th>Activity</Th>
                       <Th>Planned start</Th>
                       <Th>Actual start</Th>
                       <Th right>Δ start</Th>
-                      <Th right cls="print:hidden">Plan dur</Th>
-                      <Th right cls="print:hidden">Actual dur</Th>
+                      <Th right cls="print:hidden">
+                        Plan dur
+                      </Th>
+                      <Th right cls="print:hidden">
+                        Actual dur
+                      </Th>
                       <Th right>Δ dur</Th>
                     </tr>
                   </thead>
-                  <ActivityRows activities={byRoom.get(rm.room) ?? []} canEdit={canEdit} onSaved={load} />
+                  <ActivityRows
+                    activities={byRoom.get(rm.room) ?? []}
+                    canEdit={canEdit}
+                    onSaved={load}
+                  />
                 </table>
               </div>
             </section>
@@ -164,7 +219,7 @@ export function ReportView() {
             Operator log ({operatorLog.length} advance/finish/revert actions)
           </summary>
           <section className="mt-2 overflow-x-auto rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900 print:overflow-visible">
-            <table className="w-full min-w-[560px] border-collapse text-[13px] print:min-w-0">
+            <table className="w-full min-w-140 border-collapse text-[13px] print:min-w-0">
               <thead>
                 <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-wide text-neutral-400 dark:border-neutral-800">
                   <Th>Time</Th>
@@ -176,7 +231,11 @@ export function ReportView() {
               <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
                 {operatorLog.map((e, i) => (
                   <tr key={i}>
-                    <Td>{e.occurred_at_day ? `Day ${e.occurred_at_day} · ${e.occurred_at_hm}` : e.occurred_at_local}</Td>
+                    <Td>
+                      {e.occurred_at_day
+                        ? `Day ${e.occurred_at_day} · ${e.occurred_at_hm}`
+                        : e.occurred_at_local}
+                    </Td>
                     <Td>{e.room}</Td>
                     <Td>{e.action}</Td>
                     <Td>{e.name}</Td>
@@ -241,7 +300,9 @@ function ActivityRows({
           <tr className={a.ran ? "" : "text-neutral-400"}>
             <Td>
               {a.group_number != null ? a.round_name : a.name}
-              {a.group_number != null && <span className="ml-1 text-neutral-500">G{a.group_number}</span>}
+              {a.group_number != null && (
+                <span className="ml-1 text-neutral-500">G{a.group_number}</span>
+              )}
               {!a.ran && " — not run"}
             </Td>
             <Td>{`Day ${a.day_number} · ${a.scheduled_start_hm}`}</Td>
@@ -276,16 +337,29 @@ function ActivityRows({
           </tr>
           {editing === a.activity_id && (
             <tr className="print:hidden">
-              <td colSpan={7} className="bg-neutral-50 px-3 py-2 dark:bg-neutral-800/50">
+              <td
+                colSpan={7}
+                className="bg-neutral-50 px-3 py-2 dark:bg-neutral-800/50"
+              >
                 <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
                   <label className="flex items-center gap-1">
                     start
-                    <input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} className={inputCls} />
+                    <input
+                      type="datetime-local"
+                      value={start}
+                      onChange={(e) => setStart(e.target.value)}
+                      className={inputCls}
+                    />
                   </label>
                   {a.status === "done" && (
                     <label className="flex items-center gap-1">
                       end
-                      <input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} className={inputCls} />
+                      <input
+                        type="datetime-local"
+                        value={end}
+                        onChange={(e) => setEnd(e.target.value)}
+                        className={inputCls}
+                      />
                     </label>
                   )}
                   <button
@@ -295,10 +369,15 @@ function ActivityRows({
                   >
                     {busy ? "saving…" : "save"}
                   </button>
-                  <button onClick={() => setEditing(null)} className="text-neutral-500">
+                  <button
+                    onClick={() => setEditing(null)}
+                    className="text-neutral-500"
+                  >
                     cancel
                   </button>
-                  <span className="text-neutral-400">(your device&apos;s time zone)</span>
+                  <span className="text-neutral-400">
+                    (your device&apos;s time zone)
+                  </span>
                   {rowErr && <span className="text-red-600">{rowErr}</span>}
                 </div>
               </td>
@@ -312,16 +391,29 @@ function ActivityRows({
 
 function Tile({ k, v, sub }: { k: string; v: string; sub?: string }) {
   return (
-    <div className="min-w-[150px] rounded-xl border border-neutral-300 bg-white px-4 py-3 dark:border-neutral-700 dark:bg-neutral-900">
-      <div className="text-[11px] uppercase tracking-wider text-neutral-400">{k}</div>
+    <div className="min-w-37.5 rounded-xl border border-neutral-300 bg-white px-4 py-3 dark:border-neutral-700 dark:bg-neutral-900">
+      <div className="text-[11px] uppercase tracking-wider text-neutral-400">
+        {k}
+      </div>
       <div className="mt-0.5 text-xl font-bold">
-        {v} {sub && <span className="text-xs font-normal text-neutral-500">{sub}</span>}
+        {v}{" "}
+        {sub && (
+          <span className="text-xs font-normal text-neutral-500">{sub}</span>
+        )}
       </div>
     </div>
   );
 }
 
-function Th({ children, right, cls = "" }: { children: React.ReactNode; right?: boolean; cls?: string }) {
+function Th({
+  children,
+  right,
+  cls = "",
+}: {
+  children: React.ReactNode;
+  right?: boolean;
+  cls?: string;
+}) {
   return (
     <th
       className={`whitespace-nowrap px-3 py-1.5 font-semibold print:px-1.5 ${right ? "text-right" : "text-left"} ${cls}`}
@@ -330,7 +422,15 @@ function Th({ children, right, cls = "" }: { children: React.ReactNode; right?: 
     </th>
   );
 }
-function Td({ children, right, cls = "" }: { children: React.ReactNode; right?: boolean; cls?: string }) {
+function Td({
+  children,
+  right,
+  cls = "",
+}: {
+  children: React.ReactNode;
+  right?: boolean;
+  cls?: string;
+}) {
   return (
     <td
       className={`whitespace-nowrap px-3 py-1.5 print:px-1.5 print:py-0.5 ${right ? "text-right tabular-nums" : "text-left"} ${cls}`}

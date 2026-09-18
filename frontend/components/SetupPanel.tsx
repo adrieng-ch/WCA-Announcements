@@ -3,26 +3,45 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, getSession, managedCompetitions, searchCompetitions, setupCompetition } from "@/lib/api";
+import {
+  ApiError,
+  getSession,
+  managedCompetitions,
+  searchCompetitions,
+  setupCompetition,
+} from "@/lib/api";
 import type { Competition, Session } from "@/lib/types";
 
 export function SetupPanel() {
   const params = useSearchParams();
   const [session, setSession] = useState<Session | null>(null);
-  const [managed, setManaged] = useState<{ list: Competition[]; msg?: string } | null>(null);
+  const [managed, setManaged] = useState<{
+    list: Competition[];
+    msg?: string;
+  } | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Competition[] | null>(null);
-  const [note, setNote] = useState<{ text: React.ReactNode; kind: "ok" | "err" | "" }>({ text: "", kind: "" });
+  const [note, setNote] = useState<{
+    text: React.ReactNode;
+    kind: "ok" | "err" | "";
+  }>({ text: "", kind: "" });
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
-    getSession().then(setSession).catch(() => setSession(null));
+    getSession()
+      .then(setSession)
+      .catch(() => setSession(null));
   }, []);
 
   useEffect(() => {
     if (session?.logged_in) {
       managedCompetitions().then((r) =>
-        setManaged({ list: r.competitions, msg: r.error ? `Couldn't list managed competitions (${r.error}). Use search below.` : undefined }),
+        setManaged({
+          list: r.competitions,
+          msg: r.error
+            ? `Couldn't list managed competitions (${r.error}). Use search below.`
+            : undefined,
+        }),
       );
     }
     const err = params.get("err");
@@ -49,7 +68,8 @@ export function SetupPanel() {
         kind: "ok",
         text: (
           <>
-            Loaded {r.competition_id} — {r.rooms.length} stage(s): {r.rooms.join(", ")}
+            Loaded {r.competition_id} — {r.rooms.length} stage(s):{" "}
+            {r.rooms.join(", ")}
             {errCount ? ` · ⚠ ${errCount} schedule error(s)` : ""}. Open the{" "}
             <Link href="/admin" className="underline">
               console
@@ -59,12 +79,16 @@ export function SetupPanel() {
         ),
       });
     } catch (e) {
-      const inProgress = e instanceof ApiError && e.status === 409 && /in progress/i.test(e.message);
+      const inProgress =
+        e instanceof ApiError &&
+        e.status === 409 &&
+        /in progress/i.test(e.message);
       setNote({
         kind: "err",
         text: inProgress ? (
           <>
-            A competition is already in progress — loading a new one wipes its state and the report.{" "}
+            A competition is already in progress — loading a new one wipes its
+            state and the report.{" "}
             <button
               onClick={() => void loadRef.current(id, true)}
               className="rounded bg-red-600 px-2 py-0.5 text-xs font-semibold text-white"
@@ -97,7 +121,10 @@ export function SetupPanel() {
   }, [query]);
 
   const compRow = (c: Competition) => (
-    <li key={c.id} className="flex items-center justify-between gap-2.5 border-t border-neutral-200 py-2.5 first:border-t-0 dark:border-neutral-800">
+    <li
+      key={c.id}
+      className="flex items-center justify-between gap-2.5 border-t border-neutral-200 py-2.5 first:border-t-0 dark:border-neutral-800"
+    >
       <span>
         <b>{c.name}</b>
         <br />
@@ -123,12 +150,14 @@ export function SetupPanel() {
     <main className="mx-auto max-w-xl px-5 py-16">
       <h1 className="text-xl font-bold">Announcement system setup</h1>
       <p className="mt-1 text-sm text-neutral-500">
-        Pick the competition to run. The schedule is pulled from the WCA public WCIF.
+        Pick the competition to run. The schedule is pulled from the WCA public
+        WCIF.
       </p>
 
       {session?.competition?.id && (
         <Section title="Currently loaded">
-          <b>{session.competition.id}</b> · {session.competition.rooms} stage(s) · {session.competition.timezone}
+          <b>{session.competition.id}</b> · {session.competition.rooms} stage(s)
+          · {session.competition.timezone}
         </Section>
       )}
 
@@ -137,20 +166,39 @@ export function SetupPanel() {
           <span className="text-neutral-500">Checking…</span>
         ) : !session.wca_configured ? (
           <>
-            WCA login is not configured on this server, so competitions load by ID without signing in.
+            WCA login is not configured on this server, so competitions load by
+            ID without signing in.
             <div className="mt-2 text-xs text-neutral-500">
-              To enable it, register an OAuth app at <code className="rounded bg-neutral-200 px-1 dark:bg-neutral-800">{session.wca_origin}/oauth/applications</code> and set{" "}
-              <code className="rounded bg-neutral-200 px-1 dark:bg-neutral-800">WCA_CLIENT_ID</code> /{" "}
-              <code className="rounded bg-neutral-200 px-1 dark:bg-neutral-800">WCA_CLIENT_SECRET</code> before starting the API.
+              To enable it, register an OAuth app at{" "}
+              <code className="rounded bg-neutral-200 px-1 dark:bg-neutral-800">
+                {session.wca_origin}/oauth/applications
+              </code>{" "}
+              and set{" "}
+              <code className="rounded bg-neutral-200 px-1 dark:bg-neutral-800">
+                WCA_CLIENT_ID
+              </code>{" "}
+              /{" "}
+              <code className="rounded bg-neutral-200 px-1 dark:bg-neutral-800">
+                WCA_CLIENT_SECRET
+              </code>{" "}
+              before starting the API.
             </div>
           </>
         ) : session.logged_in ? (
           <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element -- one small remote WCA avatar, not worth next/image domain config */}
-            {session.user?.avatar && <img src={session.user.avatar} alt="" className="h-10 w-10 rounded-full" />}
+            {session.user?.avatar && (
+              <img
+                src={session.user.avatar}
+                alt=""
+                className="h-10 w-10 rounded-full"
+              />
+            )}
             <span>
               <b>{session.user?.name ?? "WCA user"}</b>{" "}
-              {session.user?.wca_id && <span className="text-neutral-500">{session.user.wca_id}</span>}
+              {session.user?.wca_id && (
+                <span className="text-neutral-500">{session.user.wca_id}</span>
+              )}
               <br />
               <a href="/logout" className="text-sm text-neutral-500 underline">
                 Sign out
@@ -158,33 +206,55 @@ export function SetupPanel() {
             </span>
           </div>
         ) : (
-          <a href="/login" className="inline-block rounded-lg bg-blue-600 px-4 py-2.5 font-semibold text-white">
+          <a
+            href="/login"
+            className="inline-block rounded-lg bg-blue-600 px-4 py-2.5 font-semibold text-white"
+          >
             Log in with WCA
           </a>
         )}
       </Section>
 
-      <Section title={session?.wca_configured ? "Your delegated competitions" : "Choose a competition"}>
+      <Section
+        title={
+          session?.wca_configured
+            ? "Your delegated competitions"
+            : "Choose a competition"
+        }
+      >
         {session?.wca_configured && session.logged_in && (
           <p className="mb-2 text-[12.5px] text-neutral-500">
             Only competitions you are listed as a delegate of can be loaded.
           </p>
         )}
-        {managed?.list && managed.list.length > 0 && <ul>{managed.list.map(compRow)}</ul>}
-        {managed?.list && managed.list.length === 0 && !managed.msg && (
-          <div className="mb-2 text-sm text-neutral-500">You aren&apos;t a delegate of any competitions.</div>
+        {managed?.list && managed.list.length > 0 && (
+          <ul>{managed.list.map(compRow)}</ul>
         )}
-        {managed?.msg && <div className="mb-2 text-sm text-neutral-500">{managed.msg}</div>}
+        {managed?.list && managed.list.length === 0 && !managed.msg && (
+          <div className="mb-2 text-sm text-neutral-500">
+            You aren&apos;t a delegate of any competitions.
+          </div>
+        )}
+        {managed?.msg && (
+          <div className="mb-2 text-sm text-neutral-500">{managed.msg}</div>
+        )}
 
         <div className="mt-1.5 flex gap-2">
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && doSearch()}
-            placeholder={session?.wca_configured ? "Filter your delegated competitions" : "Search by name, or paste a competition ID"}
+            placeholder={
+              session?.wca_configured
+                ? "Filter your delegated competitions"
+                : "Search by name, or paste a competition ID"
+            }
             className="flex-1 rounded-lg border border-neutral-300 bg-white px-2.5 py-2 text-sm dark:border-neutral-600 dark:bg-neutral-800"
           />
-          <button onClick={doSearch} className="rounded-lg border border-neutral-300 px-4 py-2 text-sm font-semibold dark:border-neutral-600">
+          <button
+            onClick={doSearch}
+            className="rounded-lg border border-neutral-300 px-4 py-2 text-sm font-semibold dark:border-neutral-600"
+          >
             Search
           </button>
         </div>
@@ -195,13 +265,18 @@ export function SetupPanel() {
               results.map(compRow)
             ) : (
               <>
-                <li className="py-2.5 text-[12.5px] text-neutral-500">No matches.</li>
+                <li className="py-2.5 text-[12.5px] text-neutral-500">
+                  No matches.
+                </li>
                 {bareId && (
                   <li className="flex items-center justify-between border-t border-neutral-200 py-2.5 dark:border-neutral-800">
                     <span>
                       Load <b>{query.trim()}</b> by exact ID?
                     </span>
-                    <button onClick={() => void load(query.trim())} className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white">
+                    <button
+                      onClick={() => void load(query.trim())}
+                      className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white"
+                    >
                       Load
                     </button>
                   </li>
@@ -212,7 +287,9 @@ export function SetupPanel() {
         )}
 
         {note.text && (
-          <div className={`mt-2.5 text-sm ${note.kind === "err" ? "text-red-600" : note.kind === "ok" ? "text-emerald-600" : "text-neutral-500"}`}>
+          <div
+            className={`mt-2.5 text-sm ${note.kind === "err" ? "text-red-600" : note.kind === "ok" ? "text-emerald-600" : "text-neutral-500"}`}
+          >
             {note.text}
           </div>
         )}
@@ -230,10 +307,18 @@ export function SetupPanel() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
   return (
     <section className="my-3.5 rounded-xl border border-neutral-200 bg-neutral-50 p-4.5 dark:border-neutral-800 dark:bg-neutral-900/50">
-      <h2 className="mb-3 text-[13px] uppercase tracking-wider text-neutral-500">{title}</h2>
+      <h2 className="mb-3 text-[13px] uppercase tracking-wider text-neutral-500">
+        {title}
+      </h2>
       <div className="text-sm">{children}</div>
     </section>
   );

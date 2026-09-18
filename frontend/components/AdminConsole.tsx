@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { adjustTimes, ApiError, getSession, reconcile, roomAction } from "@/lib/api";
+import {
+  adjustTimes,
+  ApiError,
+  getSession,
+  reconcile,
+  roomAction,
+} from "@/lib/api";
 import {
   fmtDay,
   fmtHM,
@@ -29,7 +35,11 @@ function urgency(r: RoomView): "" | "warn" | "urgent" {
   return "";
 }
 
-const railClass = { "": "border-l-neutral-300 dark:border-l-neutral-700", warn: "border-l-amber-500", urgent: "border-l-red-500" };
+const railClass = {
+  "": "border-l-neutral-300 dark:border-l-neutral-700",
+  warn: "border-l-amber-500",
+  urgent: "border-l-red-500",
+};
 
 const Card = function Card({
   r,
@@ -44,7 +54,9 @@ const Card = function Card({
 }) {
   const [armed, setArmed] = useState(false);
   const [err, setErr] = useState("");
-  const [pending, setPending] = useState<"advance" | "finish" | "revert" | null>(null);
+  const [pending, setPending] = useState<
+    "advance" | "finish" | "revert" | null
+  >(null);
   const [editStart, setEditStart] = useState<string | null>(null); // datetime-local string while adjusting
   const armTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(armTimer.current), []);
@@ -53,7 +65,11 @@ const Card = function Card({
     if (!r.current || editStart == null) return;
     setErr("");
     try {
-      await adjustTimes(r.current.activity_id, fromDatetimeLocal(editStart), null);
+      await adjustTimes(
+        r.current.activity_id,
+        fromDatetimeLocal(editStart),
+        null,
+      );
       setEditStart(null);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -61,7 +77,9 @@ const Card = function Card({
   }, [r, editStart]);
 
   const total = r.counts.done + r.counts.pending + (r.current ? 1 : 0);
-  const pct = total ? ((r.counts.done + (r.current ? 0.5 : 0)) / total) * 100 : 0;
+  const pct = total
+    ? ((r.counts.done + (r.current ? 0.5 : 0)) / total) * 100
+    : 0;
   const endOfDay = !r.next_up.length && r.current;
   const expected = r.current?.activity_id ?? 0;
 
@@ -73,8 +91,12 @@ const Card = function Card({
       try {
         await roomAction(r.room_id, action, expected);
       } catch (e) {
-        if (e instanceof ApiError && e.status === 409 && /another device/i.test(e.message)) {
-          setErr("Another device just changed this stage — view refreshed.");
+        if (
+          e instanceof ApiError &&
+          e.status === 409 &&
+          /another device/i.test(e.message)
+        ) {
+          setErr("Another device just changed this stage, view refreshed.");
         } else {
           setErr(e instanceof Error ? e.message : String(e));
         }
@@ -102,10 +124,16 @@ const Card = function Card({
         className="flex scroll-mt-20 flex-col gap-1.5 rounded-xl border border-neutral-200 border-l-4 border-l-emerald-500 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
       >
         <h2 className="flex items-baseline justify-between gap-2.5 text-[15px] font-semibold">
-          <span className="text-neutral-500 dark:text-neutral-400">{r.room_name}</span>
-          <span className="text-xs font-normal text-emerald-600 dark:text-emerald-500">✓ complete</span>
+          <span className="text-neutral-500 dark:text-neutral-400">
+            {r.room_name}
+          </span>
+          <span className="text-xs font-normal text-emerald-600 dark:text-emerald-500">
+            ✓ complete
+          </span>
         </h2>
-        <div className="text-[12.5px] text-neutral-400">All {total} activities run.</div>
+        <div className="text-[12.5px] text-neutral-400">
+          All {total} activities run.
+        </div>
         {!readOnly && r.can_revert && (
           <button
             onClick={revertClick}
@@ -125,7 +153,9 @@ const Card = function Card({
   }
 
   // NOW line
-  let nowNode: React.ReactNode = <span className="font-normal text-neutral-400">— not started —</span>;
+  let nowNode: React.ReactNode = (
+    <span className="font-normal text-neutral-400">— not started —</span>
+  );
   if (r.current) {
     const a = r.current;
     const name = a.group_label ? a.round_name : a.name;
@@ -133,8 +163,10 @@ const Card = function Card({
     if (!a.actual_start) {
       nowNode = (
         <>
-          <span className="text-[15px] font-semibold leading-tight">{name}</span> {grp}{" "}
-          <span className="text-neutral-500">not marked started</span>
+          <span className="text-[15px] font-semibold leading-tight">
+            {name}
+          </span>{" "}
+          {grp} <span className="text-neutral-500">not marked started</span>
         </>
       );
     } else {
@@ -144,12 +176,21 @@ const Card = function Card({
         if (late >= 1.5) tag = <Tag tone="warn">{human(late)} late</Tag>;
         else if (late <= -1.5) tag = <Tag tone="ok">{human(late)} early</Tag>;
       }
-      const plannedMin = (new Date(a.scheduled_end).getTime() - new Date(a.scheduled_start).getTime()) / 60000;
+      const plannedMin =
+        (new Date(a.scheduled_end).getTime() -
+          new Date(a.scheduled_start).getTime()) /
+        60000;
       const overMin = minsSince(a.actual_start) - plannedMin;
-      const overtime = plannedMin > 0 && overMin > 10 ? <Tag tone="warn">over by {human(overMin)}</Tag> : null;
+      const overtime =
+        plannedMin > 0 && overMin > 10 ? (
+          <Tag tone="warn">over by {human(overMin)}</Tag>
+        ) : null;
       nowNode = (
         <>
-          <span className="text-[15px] font-semibold leading-tight">{name}</span> {grp}
+          <span className="text-[15px] font-semibold leading-tight">
+            {name}
+          </span>{" "}
+          {grp}
           {tag}
           {overtime}
           {editStart != null ? (
@@ -160,16 +201,23 @@ const Card = function Card({
                 onChange={(e) => setEditStart(e.target.value)}
                 className="rounded border border-neutral-300 bg-white px-1 py-0.5 dark:border-neutral-600 dark:bg-neutral-800"
               />
-              <button onClick={() => void saveStart()} className="font-semibold text-blue-600 dark:text-blue-400">
+              <button
+                onClick={() => void saveStart()}
+                className="font-semibold text-blue-600 dark:text-blue-400"
+              >
                 save
               </button>
-              <button onClick={() => setEditStart(null)} className="text-neutral-500">
+              <button
+                onClick={() => setEditStart(null)}
+                className="text-neutral-500"
+              >
                 cancel
               </button>
             </div>
           ) : (
             <div className="text-[12.5px] text-neutral-500">
-              started {fmtHM(a.actual_start, tz)} · running {human(minsSince(a.actual_start))}
+              started {fmtHM(a.actual_start, tz)} · running{" "}
+              {human(minsSince(a.actual_start))}
               {!readOnly && (
                 <button
                   onClick={() => setEditStart(toDatetimeLocal(a.actual_start!))}
@@ -187,7 +235,9 @@ const Card = function Card({
   }
 
   // NEXT line
-  let nextNode: React.ReactNode = <span className="font-normal text-neutral-400">— nothing left —</span>;
+  let nextNode: React.ReactNode = (
+    <span className="font-normal text-neutral-400">— nothing left —</span>
+  );
   if (r.next_up.length) {
     const a = r.next_up[0];
     const m = minsFromNow(a.scheduled_start);
@@ -203,16 +253,29 @@ const Card = function Card({
             {Math.abs(m) <= 720 ? ` · in ${human(m)}` : ""}
           </span>
         )}
-        {r.next_up[1] && <div className="text-[12.5px] text-neutral-500">then {r.next_up[1].name}</div>}
+        {r.next_up[1] && (
+          <div className="text-[12.5px] text-neutral-500">
+            then {r.next_up[1].name}
+          </div>
+        )}
       </>
     );
   }
 
   const ss = r.sibling_status;
   let sync: React.ReactNode = <span>&nbsp;</span>;
-  if (ss?.waiting_on?.length) sync = <span className="text-amber-600 dark:text-amber-500">⏳ waiting on {ss.waiting_on.join(", ")} to reach this round</span>;
+  if (ss?.waiting_on?.length)
+    sync = (
+      <span className="text-amber-600 dark:text-amber-500">
+        ⏳ waiting on {ss.waiting_on.join(", ")} to reach this round
+      </span>
+    );
   else if (ss && !ss.solo && ss.in_sync && ss.basis === "current")
-    sync = <span className="text-emerald-600 dark:text-emerald-500">✓ in sync with the other stage{ss.siblings.length > 1 ? "s" : ""}</span>;
+    sync = (
+      <span className="text-emerald-600 dark:text-emerald-500">
+        ✓ in sync with the other stage{ss.siblings.length > 1 ? "s" : ""}
+      </span>
+    );
 
   return (
     <div
@@ -226,7 +289,10 @@ const Card = function Card({
         </span>
       </h2>
       <div className="h-1 overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800">
-        <div className="h-full bg-blue-500 transition-[width] duration-500" style={{ width: `${pct}%` }} />
+        <div
+          className="h-full bg-blue-500 transition-[width] duration-500"
+          style={{ width: `${pct}%` }}
+        />
       </div>
       <Row k="Now">{nowNode}</Row>
       <Row k="Next">{nextNode}</Row>
@@ -235,10 +301,16 @@ const Card = function Card({
         <button
           data-advance
           onClick={() => void doAction(endOfDay ? "finish" : "advance")}
-          disabled={readOnly || pending !== null || (!r.next_up.length && !endOfDay)}
+          disabled={
+            readOnly || pending !== null || (!r.next_up.length && !endOfDay)
+          }
           className={`flex-1 rounded-lg px-3 py-3 text-sm font-semibold text-white transition-opacity disabled:opacity-40 sm:py-2.5 ${endOfDay ? "bg-emerald-600" : "bg-blue-600"}`}
         >
-          {pending === "advance" || pending === "finish" ? "…" : endOfDay ? "Finish stage ✓" : "Advance ▶"}
+          {pending === "advance" || pending === "finish"
+            ? "…"
+            : endOfDay
+              ? "Finish stage ✓"
+              : "Advance ▶"}
         </button>
         <button
           onClick={revertClick}
@@ -260,20 +332,34 @@ const Card = function Card({
 function Row({ k, children }: { k: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[44px_1fr] items-baseline gap-2.5 text-[13.5px]">
-      <div className="pt-px text-[10.5px] uppercase tracking-wider text-neutral-400">{k}</div>
+      <div className="pt-px text-[10.5px] uppercase tracking-wider text-neutral-400">
+        {k}
+      </div>
       <div>{children}</div>
     </div>
   );
 }
 
-function Tag({ children, tone }: { children: React.ReactNode; tone?: "warn" | "ok" }) {
+function Tag({
+  children,
+  tone,
+}: {
+  children: React.ReactNode;
+  tone?: "warn" | "ok";
+}) {
   const cls =
     tone === "warn"
       ? "text-amber-700 border-amber-300 bg-amber-50 dark:text-amber-400 dark:border-amber-800 dark:bg-amber-950/40"
       : tone === "ok"
         ? "text-emerald-700 border-transparent"
         : "border-neutral-300 dark:border-neutral-600";
-  return <span className={`ml-1.5 inline-block rounded-full border px-2 py-[1px] text-[11px] font-semibold ${cls}`}>{children}</span>;
+  return (
+    <span
+      className={`ml-1.5 inline-block rounded-full border px-2 py-px text-[11px] font-semibold ${cls}`}
+    >
+      {children}
+    </span>
+  );
 }
 
 export function AdminConsole() {
@@ -281,12 +367,20 @@ export function AdminConsole() {
   const tz = state?.timezone ?? "UTC";
   const [clock, setClock] = useState(() => nowClock(tz));
   const [session, setSession] = useState<Session | null>(null);
-  const [syncMsg, setSyncMsg] = useState<{ text: string; kind: "ok" | "err" } | null>(null);
+  const [syncMsg, setSyncMsg] = useState<{
+    text: string;
+    kind: "ok" | "err";
+  } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const cards = useRef<(HTMLDivElement | null)[]>([]);
 
   const doReconcile = useCallback(async () => {
-    if (!confirm("Pull the latest schedule from WCA and merge it into the live board? Rounds already run are kept.")) return;
+    if (
+      !confirm(
+        "Pull the latest schedule from WCA and merge it into the live board? Rounds already run are kept.",
+      )
+    )
+      return;
     setSyncing(true);
     setSyncMsg(null);
     try {
@@ -298,27 +392,44 @@ export function AdminConsole() {
         r.orphaned ? `${r.orphaned} kept from history` : "",
         r.new_rooms ? `+${r.new_rooms} stage(s)` : "",
       ].filter(Boolean);
-      setSyncMsg({ text: `Schedule synced — ${bits.join(", ") || "no changes"}.`, kind: "ok" });
+      setSyncMsg({
+        text: `Schedule synced — ${bits.join(", ") || "no changes"}.`,
+        kind: "ok",
+      });
     } catch (e) {
-      setSyncMsg({ text: e instanceof Error ? e.message : String(e), kind: "err" });
+      setSyncMsg({
+        text: e instanceof Error ? e.message : String(e),
+        kind: "err",
+      });
     } finally {
       setSyncing(false);
     }
   }, []);
 
   useEffect(() => {
-    const t = setInterval(() => setClock(nowClock(state?.timezone ?? "UTC")), 15000);
+    const t = setInterval(
+      () => setClock(nowClock(state?.timezone ?? "UTC")),
+      15000,
+    );
     return () => clearInterval(t);
   }, [state?.timezone]);
 
   useEffect(() => {
-    getSession().then(setSession).catch(() => {});
+    getSession()
+      .then(setSession)
+      .catch(() => {});
   }, []);
 
-  // 1–9 focuses stage N's primary button (Enter/Space to activate).
+  // 1-9 focuses stage N's primary button (Enter/Space to activate).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey
+      )
+        return;
       const n = Number(e.key);
       if (n >= 1 && n <= 9) {
         const el = cards.current[n - 1];
@@ -342,26 +453,39 @@ export function AdminConsole() {
       .filter((m) => Math.abs(m) <= 240);
     if (!late.length) return null;
     const avg = late.reduce((a, b) => a + b, 0) / late.length;
-    if (Math.abs(avg) < 5) return { text: "on schedule", cls: "text-neutral-500" };
+    if (Math.abs(avg) < 5)
+      return { text: "on schedule", cls: "text-neutral-500" };
     return {
       text: `${human(avg)} ${avg > 0 ? "behind" : "ahead"}`,
-      cls: avg > 0 ? "text-amber-600 dark:text-amber-500" : "text-emerald-600 dark:text-emerald-500",
+      cls:
+        avg > 0
+          ? "text-amber-600 dark:text-amber-500"
+          : "text-emerald-600 dark:text-emerald-500",
     };
   })();
 
   return (
     <div>
       <header className="sticky top-0 z-10 flex flex-wrap items-center gap-4 border-b border-neutral-300 bg-white px-5 py-3 dark:border-neutral-700 dark:bg-neutral-900">
-        <h1 className="text-[15px] font-semibold">{(state?.competition_id ?? "Organizer") + " — organizer console"}</h1>
+        <h1 className="text-[15px] font-semibold">
+          {(state?.competition_id ?? "Organizer") + " — organizer console"}
+        </h1>
         <span className="flex-1" />
         <span className="tabular-nums text-sm text-neutral-500">{clock}</span>
         {drift && (
-          <span className={`text-xs ${drift.cls}`} title="average start-time drift across stages currently running a round">
+          <span
+            className={`text-xs ${drift.cls}`}
+            title="average start-time drift across stages currently running a round"
+          >
             {drift.text}
           </span>
         )}
-        <span className={`inline-flex items-center gap-1.5 text-xs ${status === "live" ? "text-emerald-600" : "text-amber-600"}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${status === "live" ? "bg-emerald-500" : "animate-pulse bg-amber-500"}`} />
+        <span
+          className={`inline-flex items-center gap-1.5 text-xs ${status === "live" ? "text-emerald-600" : "text-amber-600"}`}
+        >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${status === "live" ? "bg-emerald-500" : "animate-pulse bg-amber-500"}`}
+          />
           {status === "live" ? "live" : "reconnecting"}
         </span>
         {!readOnly && state?.rooms.length ? (
@@ -374,10 +498,16 @@ export function AdminConsole() {
             {syncing ? "Syncing…" : "Sync schedule"}
           </button>
         ) : null}
-        <Link href="/report" className="text-sm text-blue-600 dark:text-blue-400">
+        <Link
+          href="/report"
+          className="text-sm text-blue-600 dark:text-blue-400"
+        >
           Report
         </Link>
-        <Link href="/setup" className="text-sm text-blue-600 dark:text-blue-400">
+        <Link
+          href="/setup"
+          className="text-sm text-blue-600 dark:text-blue-400"
+        >
           Change competition
         </Link>
       </header>
@@ -392,8 +522,14 @@ export function AdminConsole() {
 
       {needsLogin && (
         <div className="flex items-center justify-between gap-3 bg-amber-100 px-5 py-2 text-[13px] text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
-          <span>Sign in with your WCA account to advance rounds or change the competition.</span>
-          <a href="/login" className="shrink-0 rounded-md bg-amber-600 px-3 py-1 font-semibold text-white">
+          <span>
+            Sign in with your WCA account to advance rounds or change the
+            competition.
+          </span>
+          <a
+            href="/login"
+            className="shrink-0 rounded-md bg-amber-600 px-3 py-1 font-semibold text-white"
+          >
             Log in with WCA
           </a>
         </div>
@@ -401,8 +537,9 @@ export function AdminConsole() {
 
       {notDelegate && (
         <div className="bg-red-100 px-5 py-2 text-[13px] text-red-900 dark:bg-red-950/50 dark:text-red-200">
-          Signed in as <b>{session?.user?.name}</b> — not listed as a delegate of{" "}
-          {state?.competition_id ?? "this competition"}. The controls are read-only.{" "}
+          Signed in as <b>{session?.user?.name}</b> — not listed as a delegate
+          of {state?.competition_id ?? "this competition"}. The controls are
+          read-only.{" "}
           <a href="/logout" className="underline">
             Sign out
           </a>
@@ -411,27 +548,38 @@ export function AdminConsole() {
 
       {state?.schedule_errors && state.schedule_errors.length > 0 && (
         <div className="mx-5 mt-4 rounded-xl border border-red-300 bg-red-50 p-3.5 text-[13px] leading-relaxed text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-          <b className="mb-1 block">⚠ Pre-competition schedule gate — {state.schedule_errors.length} unresolved</b>
+          <b className="mb-1 block">
+            ⚠ Pre-competition schedule gate — {state.schedule_errors.length}{" "}
+            unresolved
+          </b>
           {state.schedule_errors.map((e, i) => (
             <div key={i}>
               {e.round_code} starts {e.local_start} in {e.rooms.join(", ")}
             </div>
           ))}
           <span className="text-neutral-500">
-            Split-stage rounds must start simultaneously. Fix the source schedule or accept this before going live — nothing
-            downstream will catch it.
+            Split-stage rounds must start simultaneously. Fix the source
+            schedule or accept this before going live — nothing downstream will
+            catch it.
           </span>
         </div>
       )}
 
       {(state?.rooms?.length ?? 0) > 1 && (
         <p className="hidden px-5 pt-3 text-[11.5px] text-neutral-400 sm:block">
-          Tip: press <kbd className="rounded border border-neutral-300 px-1 dark:border-neutral-600">1</kbd>–
-          <kbd className="rounded border border-neutral-300 px-1 dark:border-neutral-600">9</kbd> to jump to a stage, then Enter to advance.
+          Tip: press{" "}
+          <kbd className="rounded border border-neutral-300 px-1 dark:border-neutral-600">
+            1
+          </kbd>
+          -
+          <kbd className="rounded border border-neutral-300 px-1 dark:border-neutral-600">
+            9
+          </kbd>{" "}
+          to jump to a stage, then Enter to advance.
         </p>
       )}
 
-      <main className="grid grid-cols-1 gap-4 p-5 sm:[grid-template-columns:repeat(auto-fill,minmax(320px,1fr))]">
+      <main className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-[repeat(auto-fill,minmax(320px,1fr))]">
         {(state?.rooms ?? []).length === 0 && (
           <div className="rounded-xl border border-neutral-300 bg-white p-4 text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
             No competition loaded.{" "}
@@ -441,7 +589,13 @@ export function AdminConsole() {
           </div>
         )}
         {state?.rooms.map((r, i) => (
-          <Card key={r.room_id} r={r} tz={tz} readOnly={readOnly} cardRef={(el) => (cards.current[i] = el)} />
+          <Card
+            key={r.room_id}
+            r={r}
+            tz={tz}
+            readOnly={readOnly}
+            cardRef={(el) => (cards.current[i] = el)}
+          />
         ))}
       </main>
     </div>
