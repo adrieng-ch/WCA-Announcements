@@ -8,5 +8,3 @@ resources:
   - ingress.yaml
   - web-hpa.yaml
   - web-pdb.yaml
-  - backend-hpa.yaml
-  - backend-pdb.yaml

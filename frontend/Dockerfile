@@ -1,26 +1,29 @@
-# --- deps ---
-FROM node:22-alpine AS deps
+# syntax=docker/dockerfile:1.7
+FROM oven/bun:1.4 AS deps
 WORKDIR /app
-RUN corepack enable
-COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
 
-# --- build ---
-FROM node:22-alpine AS build
+COPY package.json bun.lock ./
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
+
+FROM oven/bun:1.3 AS build
 WORKDIR /app
-RUN corepack enable
+ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN pnpm build
+RUN --mount=type=cache,target=/app/.next/cache \
+  bun run build
 
-# --- run ---
-FROM node:22-alpine AS run
+FROM oven/bun:1.4-slim AS runner
 WORKDIR /app
+
 ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
-# next standalone output: a self-contained server + the static assets
+
+COPY --from=build /app/public ./public
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 EXPOSE 3000
-CMD ["node", "server.js"]
+
+CMD ["bun", "server.js"]

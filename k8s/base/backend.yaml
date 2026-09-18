@@ -27,6 +27,10 @@ metadata:
   name: apps-backend
   namespace: wca
 spec:
+  # Pinned to 1: the SSE hub (internal/httpx/sse.go) is a per-process
+  # in-memory broadcaster, not backed by Postgres LISTEN/NOTIFY or similar.
+  # A second replica would silently split live updates across pods. No HPA/PDB
+  # for this deployment until the hub is made cross-process aware.
   replicas: 1
   selector:
     matchLabels:
@@ -45,9 +49,9 @@ spec:
         - name: ghcr-secret
       securityContext:
         runAsNonRoot: true
-        runAsUser: 65532
-        runAsGroup: 65532
-        fsGroup: 65532
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -70,13 +74,13 @@ spec:
                 - ALL
           livenessProbe:
             httpGet:
-              path: /health
+              path: /api/health
               port: http
             initialDelaySeconds: 10
             periodSeconds: 30
           readinessProbe:
             httpGet:
-              path: /health
+              path: /api/health
               port: http
             initialDelaySeconds: 5
             periodSeconds: 10

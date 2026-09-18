@@ -1,25 +1,22 @@
-# --- build ---
+# syntax=docker/dockerfile:1.7
 FROM golang:1.27-alpine AS build
 WORKDIR /src
-
+RUN apk add --no-cache ca-certificates tzdata
 COPY go.mod go.sum ./
-RUN go mod download
-
+RUN --mount=type=cache,target=/go/pkg/mod \
+  go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
-# pre-create the cache dir so it lands in the final image with the right owner
-RUN mkdir -p /out/cache
+RUN --mount=type=cache,target=/go/pkg/mod \
+  --mount=type=cache,target=/root/.cache/go-build \
+  CGO_ENABLED=0 GOOS=linux go build \
+  -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
 
-# --- run ---
-# distroless static works: the binary is CGO-free and embeds tzdata
-# (time/tzdata) and the migrations (embed.FS).
-FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/server /server
-COPY --from=build --chown=nonroot:nonroot /out/cache /cache
-
-# WCIF cache; mount a volume here in compose so it survives restarts.
-ENV WCIF_CACHE_DIR=/cache
-VOLUME ["/cache"]
-
+FROM scratch
+WORKDIR /app
+ENV ENV=prod
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=build /usr/share/zoneinfo /usr/share/zoneinfo
+COPY --from=build /out/api ./api
+USER 10001:10001
 EXPOSE 8080
-ENTRYPOINT ["/server"]
+CMD ["./api"]
