@@ -22,6 +22,7 @@ type Activity struct {
 	Status         string
 	ActualStart    *time.Time
 	ActualEnd      *time.Time
+	TimerStartedAt *time.Time
 }
 
 type Announcement struct {

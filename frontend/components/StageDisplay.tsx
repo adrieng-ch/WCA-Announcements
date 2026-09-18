@@ -12,6 +12,7 @@ import {
   startedLateMin,
 } from "@/lib/format";
 import type { Assignments as AssignmentData } from "@/lib/types";
+import { FMC_TIMER_MIN, useCountdown } from "@/lib/useCountdown";
 
 // TV / projector view for one stage. Dark, large type, one accent.
 export function StageDisplay({ roomId }: { roomId: number }) {
@@ -33,6 +34,11 @@ export function StageDisplay({ roomId }: { roomId: number }) {
     if (room?.room_name)
       document.title = `${room.room_name} — ${state?.competition_id ?? "WCA"}`;
   }, [room?.room_name, state?.competition_id]);
+
+  const timer = useCountdown(
+    room?.current?.timer_started_at ?? null,
+    FMC_TIMER_MIN,
+  );
 
   const chip =
     "rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1 text-[0.82em] text-neutral-300 whitespace-nowrap";
@@ -126,6 +132,40 @@ export function StageDisplay({ roomId }: { roomId: number }) {
       text: `✓ In sync with the other stage${ss.siblings.length > 1 ? "s" : ""}`,
       cls: "text-emerald-400",
     };
+  }
+
+  // A running (or just-expired) countdown takes over the whole screen --
+  // nothing else on a TV competing for attention while FMC writing time is live.
+  if (timer) {
+    return (
+      <div className="relative flex h-screen flex-col items-center justify-center gap-[3vh] overflow-hidden bg-neutral-950 px-[6vw] text-center text-neutral-50">
+        {status === "reconnecting" && (
+          <div className="absolute inset-x-0 top-0 z-20 bg-amber-500 py-1 text-center text-[0.78em] font-semibold text-neutral-950">
+            Reconnecting to the live feed — this board may be out of date
+          </div>
+        )}
+        <div className="absolute left-[4vw] top-[3vh] text-[1.1em] font-bold tracking-tight text-neutral-500">
+          {room?.room_name ?? "—"}
+        </div>
+        <div>
+          <div className="text-[clamp(22px,3.4vw,42px)] font-bold leading-tight">
+            {now}
+          </div>
+          {room?.current?.group_label && (
+            <div className="mt-2 text-[1.1em] text-neutral-400">
+              {room.current.group_label}
+            </div>
+          )}
+        </div>
+        <div
+          className={`text-[clamp(96px,20vw,260px)] font-extrabold leading-none tabular-nums ${
+            timer.expired ? "animate-pulse text-red-500" : ""
+          }`}
+        >
+          {timer.expired ? "Time's up" : timer.text}
+        </div>
+      </div>
+    );
   }
 
   return (

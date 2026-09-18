@@ -21,6 +21,7 @@ type ActivityDTO struct {
 	Status         string  `json:"status"`
 	ActualStart    *string `json:"actual_start"`
 	ActualEnd      *string `json:"actual_end"`
+	TimerStartedAt *string `json:"timer_started_at"`
 	RoundCode      *string `json:"round_code"`
 	GroupNumber    *int32  `json:"group_number"`
 	RoundName      string  `json:"round_name"`
@@ -105,7 +106,8 @@ func toActivityDTO(a *store.Activity) *ActivityDTO {
 		ActivityID: a.ID, ActivityCode: a.ActivityCode, Name: a.Name, IsRound: a.IsRound,
 		ScheduledStart: iso(a.ScheduledStart), ScheduledEnd: iso(a.ScheduledEnd),
 		Status: a.Status, ActualStart: isop(a.ActualStart), ActualEnd: isop(a.ActualEnd),
-		RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: roundNameOf(*a),
+		TimerStartedAt: isop(a.TimerStartedAt),
+		RoundCode:      a.RoundCode, GroupNumber: a.GroupNumber, RoundName: roundNameOf(*a),
 	}
 }
 

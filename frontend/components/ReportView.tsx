@@ -214,7 +214,7 @@ export function ReportView() {
           );
         })}
 
-        <details className="mt-2">
+        <details className="mt-2 print:hidden">
           <summary className="cursor-pointer text-sm text-blue-600 dark:text-blue-400">
             Operator log ({operatorLog.length} advance/finish/revert actions)
           </summary>

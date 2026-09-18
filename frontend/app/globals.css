@@ -23,6 +23,11 @@ body {
   @page {
     size: landscape;
     margin: 12mm;
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-size: 8px;
+      color: #666;
+    }
   }
   body {
     background: #fff;
@@ -37,12 +42,28 @@ body {
     width: 100% !important;
     table-layout: auto;
   }
+  thead {
+    display: table-header-group; /* repeat column headers on every page */
+  }
   section {
     box-shadow: none;
   }
-  tr,
-  section,
-  details {
+  /* One room (stage) per page -- each room's page(s) can be handed to that
+     stage's staff on their own. A room whose table is too long for one page
+     still spills onto the next rather than being clipped or squeezed. */
+  main > section + section {
+    break-before: page;
+  }
+  tr {
     break-inside: avoid;
+  }
+  h2 {
+    break-after: avoid;
+  }
+  /* screen-mode grays (neutral-400/500) are tuned for backlit displays;
+     at the 9.5px print size on paper they're close to illegible */
+  .text-neutral-400,
+  .text-neutral-500 {
+    color: #4b4b4b !important;
   }
 }

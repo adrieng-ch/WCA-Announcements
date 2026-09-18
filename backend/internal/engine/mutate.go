@@ -56,6 +56,58 @@ func AdjustTimes(ctx context.Context, s store.Store, id int64, start, end *time.
 	return res, err
 }
 
+// ---- manual countdown (e.g. FMC's 60-minute writing time) ----
+//
+// Tied to the room's current activity, not the room itself: once the room
+// advances past it, it's simply no longer current and stops showing up --
+// no explicit clear-on-advance needed. Never started implicitly by Advance.
+
+type TimerResult struct {
+	RoomID         int64   `json:"room_id"`
+	ActivityID     int64   `json:"activity_id"`
+	TimerStartedAt *string `json:"timer_started_at"`
+}
+
+// StartTimer starts (or restarts) the countdown on a room's current activity.
+func StartTimer(ctx context.Context, s store.Store, roomID int64, expected *int64) (*TimerResult, error) {
+	return setTimer(ctx, s, roomID, expected, "timer_start", true)
+}
+
+// ClearTimer cancels a running countdown.
+func ClearTimer(ctx context.Context, s store.Store, roomID int64, expected *int64) (*TimerResult, error) {
+	return setTimer(ctx, s, roomID, expected, "timer_clear", false)
+}
+
+func setTimer(ctx context.Context, s store.Store, roomID int64, expected *int64, action string, start bool) (*TimerResult, error) {
+	var res *TimerResult
+	err := s.WithTx(ctx, func(tx store.Store) error {
+		cur, err := tx.CurrentActivity(ctx, roomID)
+		if err != nil {
+			return err
+		}
+		if err := checkExpected(cur, expected); err != nil {
+			return err
+		}
+		if cur == nil {
+			return fmt.Errorf("%w to time: room %d", ErrNoCurrentActivity, roomID)
+		}
+		t := now()
+		var at *time.Time
+		if start {
+			at = &t
+		}
+		if err := tx.SetTimerStart(ctx, cur.ID, at); err != nil {
+			return err
+		}
+		if err := tx.AddAnnouncement(ctx, roomID, cur.ID, action, t); err != nil {
+			return err
+		}
+		res = &TimerResult{RoomID: roomID, ActivityID: cur.ID, TimerStartedAt: isop(at)}
+		return nil
+	})
+	return res, err
+}
+
 // ---- reconcile: merge a fresh WCIF into the live DB ----
 
 type ReconcileResult struct {

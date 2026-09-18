@@ -57,7 +57,7 @@ export class ApiError extends Error {
 
 export async function roomAction(
   roomId: number,
-  action: "advance" | "finish" | "revert",
+  action: "advance" | "finish" | "revert" | "timer_start" | "timer_clear",
   expectedCurrentId: number,
 ): Promise<Record<string, unknown>> {
   const res = await fetch(`/api/rooms/${roomId}/${action}`, {

@@ -104,6 +104,9 @@ INSERT INTO announcements (room_id, activity_id, action, occurred_at) VALUES ($1
 -- name: SetActualTimes :exec
 UPDATE activities SET actual_start = $2, actual_end = $3 WHERE id = $1;
 
+-- name: SetTimerStart :exec
+UPDATE activities SET timer_started_at = $2 WHERE id = $1;
+
 -- ---- reconcile (mid-competition schedule edits) ----
 
 -- name: UpdateActivitySchedule :exec

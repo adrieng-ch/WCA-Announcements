@@ -33,6 +33,7 @@ type Activity struct {
 	Status         string // pending | current | done
 	ActualStart    *time.Time
 	ActualEnd      *time.Time
+	TimerStartedAt *time.Time // manual countdown (e.g. FMC 60min), started via the console
 }
 
 type SyncGroup struct {
@@ -104,6 +105,7 @@ type Store interface {
 	MarkPending(ctx context.Context, activityID int64) error    // status=pending, actual_start/end=NULL
 	AddAnnouncement(ctx context.Context, roomID, activityID int64, action string, at time.Time) error
 	SetActualTimes(ctx context.Context, activityID int64, start, end *time.Time) error
+	SetTimerStart(ctx context.Context, activityID int64, at *time.Time) error // nil clears it
 
 	// ---- reconcile (mid-competition schedule edits) ----
 	UpdateActivitySchedule(ctx context.Context, a Activity) error // schedule fields only; keeps status/actuals; in_schedule -> true

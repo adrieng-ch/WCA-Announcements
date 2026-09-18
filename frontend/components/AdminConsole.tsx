@@ -21,6 +21,7 @@ import {
   toDatetimeLocal,
 } from "@/lib/format";
 import type { RoomView, Session } from "@/lib/types";
+import { FMC_TIMER_MIN, useCountdown } from "@/lib/useCountdown";
 import { useLiveState } from "@/lib/useLiveState";
 
 function urgency(r: RoomView): "" | "warn" | "urgent" {
@@ -82,6 +83,26 @@ const Card = function Card({
     : 0;
   const endOfDay = !r.next_up.length && r.current;
   const expected = r.current?.activity_id ?? 0;
+  const isFMC = r.current?.activity_code.startsWith("333fm") ?? false;
+  const timer = useCountdown(
+    r.current?.timer_started_at ?? null,
+    FMC_TIMER_MIN,
+  );
+  const [timerPending, setTimerPending] = useState(false);
+  const doTimer = useCallback(
+    async (action: "timer_start" | "timer_clear") => {
+      setErr("");
+      setTimerPending(true);
+      try {
+        await roomAction(r.room_id, action, expected);
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : String(e));
+      } finally {
+        setTimerPending(false);
+      }
+    },
+    [r.room_id, expected],
+  );
 
   const doAction = useCallback(
     async (action: "advance" | "finish" | "revert") => {
@@ -295,6 +316,36 @@ const Card = function Card({
         />
       </div>
       <Row k="Now">{nowNode}</Row>
+      {isFMC && r.current && (
+        <Row k="Timer">
+          {timer ? (
+            <span
+              className={`font-semibold tabular-nums ${timer.expired ? "text-red-600 dark:text-red-400" : ""}`}
+            >
+              {timer.expired ? "Time's up" : timer.text}
+              {!readOnly && (
+                <button
+                  onClick={() => void doTimer("timer_clear")}
+                  disabled={timerPending}
+                  className="ml-2 text-xs font-normal text-blue-600 disabled:opacity-40 dark:text-blue-400"
+                >
+                  clear
+                </button>
+              )}
+            </span>
+          ) : (
+            !readOnly && (
+              <button
+                onClick={() => void doTimer("timer_start")}
+                disabled={timerPending}
+                className="rounded-md border border-neutral-300 px-2 py-0.5 text-[12px] font-semibold text-blue-600 disabled:opacity-40 dark:border-neutral-600 dark:text-blue-400"
+              >
+                Start FMC timer (1h)
+              </button>
+            )
+          )}
+        </Row>
+      )}
       <Row k="Next">{nextNode}</Row>
       <div className="min-h-[1.25em] text-[12.5px]">{sync}</div>
       <div className="mt-1 flex gap-2">

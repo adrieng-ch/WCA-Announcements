@@ -57,6 +57,55 @@ func TestAdjustTimes(t *testing.T) {
 	}
 }
 
+func TestTimer(t *testing.T) {
+	s := seeded(t)
+	ctx := context.Background()
+	a := int64(1)
+
+	// no current activity -> refused
+	if _, err := StartTimer(ctx, s, a, nil); !errors.Is(err, ErrNoCurrentActivity) {
+		t.Fatalf("starting a timer with nothing current should fail: %v", err)
+	}
+
+	adv, _ := Advance(ctx, s, a, nil)
+	res, err := StartTimer(ctx, s, a, nil)
+	if err != nil {
+		t.Fatalf("StartTimer: %v", err)
+	}
+	if res.ActivityID != adv.ActivityID || res.TimerStartedAt == nil {
+		t.Fatalf("want started timer on %d, got %+v", adv.ActivityID, res)
+	}
+	got, _ := s.ActivityByID(ctx, adv.ActivityID)
+	if got.TimerStartedAt == nil {
+		t.Fatalf("timer_started_at not persisted")
+	}
+
+	// stale expected_current_id -> refused, same as advance/finish/revert
+	other := int64(999)
+	if _, err := StartTimer(ctx, s, a, &other); !errors.Is(err, ErrStaleView) {
+		t.Fatalf("want ErrStaleView, got %v", err)
+	}
+
+	cres, err := ClearTimer(ctx, s, a, nil)
+	if err != nil {
+		t.Fatalf("ClearTimer: %v", err)
+	}
+	if cres.TimerStartedAt != nil {
+		t.Fatalf("ClearTimer should report a nil timer_started_at, got %v", *cres.TimerStartedAt)
+	}
+	got, _ = s.ActivityByID(ctx, adv.ActivityID)
+	if got.TimerStartedAt != nil {
+		t.Fatalf("timer_started_at not cleared")
+	}
+
+	// advancing past the activity leaves no timer on the new current one
+	Advance(ctx, s, a, nil)
+	cur, _ := s.CurrentActivity(ctx, a)
+	if cur.TimerStartedAt != nil {
+		t.Fatalf("new current activity should not inherit a timer")
+	}
+}
+
 func TestReconcile(t *testing.T) {
 	s := seeded(t)
 	ctx := context.Background()

@@ -92,7 +92,7 @@ func toActivity(a db.Activity, roomName string) store.Activity {
 		ID: a.ID, RoomID: a.RoomID, RoomName: roomName, ActivityCode: a.ActivityCode, Name: a.Name,
 		IsRound: a.IsRound, RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: a.RoundName,
 		ScheduledStart: a.ScheduledStart, ScheduledEnd: a.ScheduledEnd, Status: a.Status,
-		ActualStart: a.ActualStart, ActualEnd: a.ActualEnd,
+		ActualStart: a.ActualStart, ActualEnd: a.ActualEnd, TimerStartedAt: a.TimerStartedAt,
 	}
 }
 
@@ -324,6 +324,10 @@ func (s *Store) AddAnnouncement(ctx context.Context, roomID, activityID int64, a
 
 func (s *Store) SetActualTimes(ctx context.Context, id int64, start, end *time.Time) error {
 	return s.q.SetActualTimes(ctx, db.SetActualTimesParams{ID: id, ActualStart: start, ActualEnd: end})
+}
+
+func (s *Store) SetTimerStart(ctx context.Context, id int64, at *time.Time) error {
+	return s.q.SetTimerStart(ctx, db.SetTimerStartParams{ID: id, TimerStartedAt: at})
 }
 
 func (s *Store) UpdateActivitySchedule(ctx context.Context, a store.Activity) error {

@@ -312,6 +312,11 @@ func (f *fakeStore) SetActualTimes(ctx context.Context, id int64, start, end *ti
 	return nil
 }
 
+func (f *fakeStore) SetTimerStart(ctx context.Context, id int64, at *time.Time) error {
+	f.acts[id].TimerStartedAt = at
+	return nil
+}
+
 func (f *fakeStore) UpdateActivitySchedule(ctx context.Context, a store.Activity) error {
 	cur, ok := f.acts[a.ID]
 	if !ok {

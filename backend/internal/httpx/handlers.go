@@ -140,6 +140,10 @@ func (s *Server) handleRoomAction(w http.ResponseWriter, r *http.Request) {
 		res, err = engine.Finish(ctx, s.store, id, body.ExpectedCurrentID)
 	case "revert":
 		res, err = engine.Revert(ctx, s.store, id, body.ExpectedCurrentID)
+	case "timer_start":
+		res, err = engine.StartTimer(ctx, s.store, id, body.ExpectedCurrentID)
+	case "timer_clear":
+		res, err = engine.ClearTimer(ctx, s.store, id, body.ExpectedCurrentID)
 	default:
 		writeErr(w, 404, "unknown action")
 		return

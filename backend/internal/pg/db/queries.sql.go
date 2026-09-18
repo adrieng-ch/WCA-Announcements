@@ -46,6 +46,20 @@ func (q *Queries) SetActualTimes(ctx context.Context, arg SetActualTimesParams) 
 	return err
 }
 
+const setTimerStart = `-- name: SetTimerStart :exec
+UPDATE activities SET timer_started_at = $2 WHERE id = $1
+`
+
+type SetTimerStartParams struct {
+	ID             int64
+	TimerStartedAt *time.Time
+}
+
+func (q *Queries) SetTimerStart(ctx context.Context, arg SetTimerStartParams) error {
+	_, err := q.db.Exec(ctx, setTimerStart, arg.ID, arg.TimerStartedAt)
+	return err
+}
+
 const updateActivitySchedule = `-- name: UpdateActivitySchedule :exec
 UPDATE activities SET
   room_id = $2, activity_code = $3, name = $4, is_round = $5,
@@ -121,7 +135,7 @@ func (q *Queries) RederiveRoomPointers(ctx context.Context) error {
 }
 
 const allActivities = `-- name: AllActivities :many
-SELECT activities.id, activities.room_id, activities.activity_code, activities.name, activities.is_round, activities.round_code, activities.group_number, activities.round_name, activities.scheduled_start, activities.scheduled_end, activities.status, activities.actual_start, activities.actual_end, r.name AS room_name
+SELECT activities.id, activities.room_id, activities.activity_code, activities.name, activities.is_round, activities.round_code, activities.group_number, activities.round_name, activities.scheduled_start, activities.scheduled_end, activities.status, activities.actual_start, activities.actual_end, activities.timer_started_at, r.name AS room_name
 FROM activities JOIN rooms r ON r.id = activities.room_id
 ORDER BY r.name, activities.scheduled_start, activities.activity_code
 `
@@ -154,6 +168,7 @@ func (q *Queries) AllActivities(ctx context.Context) ([]AllActivitiesRow, error)
 			&i.Activity.Status,
 			&i.Activity.ActualStart,
 			&i.Activity.ActualEnd,
+			&i.Activity.TimerStartedAt,
 			&i.RoomName,
 		); err != nil {
 			return nil, err
@@ -186,7 +201,7 @@ func (q *Queries) Counts(ctx context.Context, roomID int64) (CountsRow, error) {
 }
 
 const currentActivity = `-- name: CurrentActivity :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end FROM activities WHERE room_id = $1 AND status = 'current' LIMIT 1
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE room_id = $1 AND status = 'current' LIMIT 1
 `
 
 func (q *Queries) CurrentActivity(ctx context.Context, roomID int64) (Activity, error) {
@@ -206,12 +221,13 @@ func (q *Queries) CurrentActivity(ctx context.Context, roomID int64) (Activity, 
 		&i.Status,
 		&i.ActualStart,
 		&i.ActualEnd,
+		&i.TimerStartedAt,
 	)
 	return i, err
 }
 
 const getActivity = `-- name: GetActivity :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end FROM activities WHERE id = $1
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE id = $1
 `
 
 func (q *Queries) GetActivity(ctx context.Context, id int64) (Activity, error) {
@@ -231,6 +247,7 @@ func (q *Queries) GetActivity(ctx context.Context, id int64) (Activity, error) {
 		&i.Status,
 		&i.ActualStart,
 		&i.ActualEnd,
+		&i.TimerStartedAt,
 	)
 	return i, err
 }
@@ -379,7 +396,7 @@ func (q *Queries) LastAnnouncement(ctx context.Context, roomID int64) (LastAnnou
 }
 
 const latestDone = `-- name: LatestDone :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end FROM activities WHERE room_id = $1 AND status = 'done' ORDER BY scheduled_start DESC LIMIT 1
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE room_id = $1 AND status = 'done' ORDER BY scheduled_start DESC LIMIT 1
 `
 
 func (q *Queries) LatestDone(ctx context.Context, roomID int64) (Activity, error) {
@@ -399,6 +416,7 @@ func (q *Queries) LatestDone(ctx context.Context, roomID int64) (Activity, error
 		&i.Status,
 		&i.ActualStart,
 		&i.ActualEnd,
+		&i.TimerStartedAt,
 	)
 	return i, err
 }
@@ -494,7 +512,7 @@ func (q *Queries) MarkPending(ctx context.Context, id int64) error {
 }
 
 const nextPending = `-- name: NextPending :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end FROM activities WHERE room_id = $1 AND status = 'pending' ORDER BY scheduled_start LIMIT 1
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE room_id = $1 AND status = 'pending' ORDER BY scheduled_start LIMIT 1
 `
 
 func (q *Queries) NextPending(ctx context.Context, roomID int64) (Activity, error) {
@@ -514,12 +532,13 @@ func (q *Queries) NextPending(ctx context.Context, roomID int64) (Activity, erro
 		&i.Status,
 		&i.ActualStart,
 		&i.ActualEnd,
+		&i.TimerStartedAt,
 	)
 	return i, err
 }
 
 const nextUp = `-- name: NextUp :many
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end FROM activities WHERE room_id = $1 AND status = 'pending' ORDER BY scheduled_start LIMIT $2
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE room_id = $1 AND status = 'pending' ORDER BY scheduled_start LIMIT $2
 `
 
 type NextUpParams struct {
@@ -550,6 +569,7 @@ func (q *Queries) NextUp(ctx context.Context, arg NextUpParams) ([]Activity, err
 			&i.Status,
 			&i.ActualStart,
 			&i.ActualEnd,
+			&i.TimerStartedAt,
 		); err != nil {
 			return nil, err
 		}
