@@ -11,7 +11,7 @@
 
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: wca-announce-db
     restart: unless-stopped
     environment:
@@ -21,7 +21,7 @@ services:
     ports:
       - "${PG_PORT:-5432}:5432"
     volumes:
-      - dbdata:/var/lib/postgresql/data
+      - dbdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U wca -d wca"]
       interval: 5s
