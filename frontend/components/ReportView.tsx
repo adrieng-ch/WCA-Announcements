@@ -132,7 +132,7 @@ export function ReportView() {
 
       <main className="mx-auto max-w-5xl p-5">
         {!rep.complete && (
-          <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-400">
+          <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-700 print:hidden dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-400">
             ⚠ Provisional report —{" "}
             {[
               o.not_run ? `${o.not_run} not run yet` : "",
@@ -146,7 +146,7 @@ export function ReportView() {
           </div>
         )}
 
-        <div className="mb-5 rounded-xl border border-neutral-300 bg-white p-4 dark:border-neutral-700 dark:bg-neutral-900">
+        <div className="mb-5 rounded-xl border border-neutral-300 bg-white p-4 print:hidden dark:border-neutral-700 dark:bg-neutral-900">
           <div className="mb-1.5 flex items-baseline justify-between text-[13px]">
             <span className="font-semibold">Overall progress</span>
             <span className="text-neutral-500">
