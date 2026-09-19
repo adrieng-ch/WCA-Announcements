@@ -6,7 +6,7 @@ import {
   adjustDayMark,
   adjustTimes,
   ApiError,
-  getSession,
+  getCompetitionSession,
   reconcile,
   roomAction,
 } from "@/lib/api";
@@ -22,7 +22,7 @@ import {
   startedLateMin,
   toDatetimeLocal,
 } from "@/lib/format";
-import type { RoomView, Session } from "@/lib/types";
+import type { CompetitionSession, RoomView } from "@/lib/types";
 import { FMC_TIMER_MIN, useCountdown } from "@/lib/useCountdown";
 import { useLiveState } from "@/lib/useLiveState";
 
@@ -45,11 +45,13 @@ const railClass = {
 };
 
 const Card = function Card({
+  compId,
   r,
   tz,
   cardRef,
   readOnly,
 }: {
+  compId: string;
   r: RoomView;
   tz: string;
   cardRef?: (el: HTMLDivElement | null) => void;
@@ -70,6 +72,7 @@ const Card = function Card({
     setErr("");
     try {
       await adjustTimes(
+        compId,
         r.current.activity_id,
         fromDatetimeLocal(editStart),
         null,
@@ -78,18 +81,18 @@ const Card = function Card({
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     }
-  }, [r, editStart]);
+  }, [compId, r, editStart]);
 
   const saveDayMark = useCallback(async () => {
     if (editDayMark == null) return;
     setErr("");
     try {
-      await adjustDayMark(r.room_id, fromDatetimeLocal(editDayMark));
+      await adjustDayMark(compId, r.room_id, fromDatetimeLocal(editDayMark));
       setEditDayMark(null);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     }
-  }, [r.room_id, editDayMark]);
+  }, [compId, r.room_id, editDayMark]);
 
   const total = r.counts.done + r.counts.pending + (r.current ? 1 : 0);
   const pct = total
@@ -122,14 +125,14 @@ const Card = function Card({
       setErr("");
       setTimerPending(true);
       try {
-        await roomAction(r.room_id, action, expected);
+        await roomAction(compId, r.room_id, action, expected);
       } catch (e) {
         setErr(e instanceof Error ? e.message : String(e));
       } finally {
         setTimerPending(false);
       }
     },
-    [r.room_id, expected],
+    [compId, r.room_id, expected],
   );
 
   const doAction = useCallback(
@@ -138,7 +141,7 @@ const Card = function Card({
       setArmed(false);
       setPending(action);
       try {
-        await roomAction(r.room_id, action, expected);
+        await roomAction(compId, r.room_id, action, expected);
       } catch (e) {
         if (
           e instanceof ApiError &&
@@ -153,7 +156,7 @@ const Card = function Card({
         setPending(null);
       }
     },
-    [r.room_id, expected],
+    [compId, r.room_id, expected],
   );
 
   const revertClick = () => {
@@ -539,11 +542,11 @@ function Tag({
   );
 }
 
-export function AdminConsole() {
-  const { state, status } = useLiveState();
+export function AdminConsole({ compId }: { compId: string }) {
+  const { state, status } = useLiveState(compId);
   const tz = state?.timezone ?? "UTC";
   const [clock, setClock] = useState(() => nowClock(tz));
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<CompetitionSession | null>(null);
   const [syncMsg, setSyncMsg] = useState<{
     text: string;
     kind: "ok" | "err";
@@ -561,7 +564,7 @@ export function AdminConsole() {
     setSyncing(true);
     setSyncMsg(null);
     try {
-      const r = await reconcile();
+      const r = await reconcile(compId);
       const bits = [
         r.added ? `+${r.added} added` : "",
         r.updated ? `${r.updated} updated` : "",
@@ -581,7 +584,7 @@ export function AdminConsole() {
     } finally {
       setSyncing(false);
     }
-  }, []);
+  }, [compId]);
 
   useEffect(() => {
     const t = setInterval(
@@ -592,10 +595,10 @@ export function AdminConsole() {
   }, [state?.timezone]);
 
   useEffect(() => {
-    getSession()
+    getCompetitionSession(compId)
       .then(setSession)
       .catch(() => {});
-  }, []);
+  }, [compId]);
 
   // 1-9 focuses stage N's primary button (Enter/Space to activate).
   useEffect(() => {
@@ -676,22 +679,19 @@ export function AdminConsole() {
           </button>
         ) : null}
         <Link
-          href="/report"
+          href={`/${compId}/report`}
           className="text-sm text-blue-600 dark:text-blue-400"
         >
           Report
         </Link>
         <a
-          href="/api/wcif.json"
+          href={`/api/competitions/${compId}/wcif.json`}
           className="text-sm text-blue-600 dark:text-blue-400"
           title="the raw WCIF this competition was last loaded from, for debugging"
         >
           WCIF
         </a>
-        <Link
-          href="/setup"
-          className="text-sm text-blue-600 dark:text-blue-400"
-        >
+        <Link href="/" className="text-sm text-blue-600 dark:text-blue-400">
           Change competition
         </Link>
       </header>
@@ -767,7 +767,7 @@ export function AdminConsole() {
         {(state?.rooms ?? []).length === 0 && (
           <div className="rounded-xl border border-neutral-300 bg-white p-4 text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
             No competition loaded.{" "}
-            <Link href="/setup" className="text-blue-600 dark:text-blue-400">
+            <Link href="/" className="text-blue-600 dark:text-blue-400">
               Choose one →
             </Link>
           </div>
@@ -775,6 +775,7 @@ export function AdminConsole() {
         {state?.rooms.map((r, i) => (
           <Card
             key={r.room_id}
+            compId={compId}
             r={r}
             tz={tz}
             readOnly={readOnly}

@@ -6,10 +6,14 @@ import type { FullState } from "./types";
 type Status = "connecting" | "live" | "reconnecting";
 
 /**
- * Subscribes to the SSE stream and re-renders on every push, plus a 10s tick
- * so relative "running Xm" labels stay fresh while nothing is advancing.
+ * Subscribes to one competition's SSE stream and re-renders on every push,
+ * plus a 10s tick so relative "running Xm" labels stay fresh while nothing
+ * is advancing.
  */
-export function useLiveState(): { state: FullState | null; status: Status } {
+export function useLiveState(compId: string): {
+  state: FullState | null;
+  status: Status;
+} {
   const [state, setState] = useState<FullState | null>(null);
   const [status, setStatus] = useState<Status>("connecting");
   const latest = useRef<FullState | null>(null);
@@ -20,7 +24,7 @@ export function useLiveState(): { state: FullState | null; status: Status } {
     let stopped = false;
 
     const connect = () => {
-      es = new EventSource("/api/events");
+      es = new EventSource(`/api/competitions/${compId}/events`);
       es.onopen = () => setStatus("live");
       es.onmessage = (ev) => {
         try {
@@ -46,7 +50,7 @@ export function useLiveState(): { state: FullState | null; status: Status } {
       es?.close();
       clearInterval(tick);
     };
-  }, []);
+  }, [compId]);
 
   return { state, status };
 }

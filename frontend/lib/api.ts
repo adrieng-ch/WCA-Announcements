@@ -1,9 +1,13 @@
 // Browser-side API client. Everything is same-origin -- the Next /api proxy
-// forwards to the Go service.
+// forwards to the Go service. Every call scoped to one competition takes its
+// id as the first argument, since several competitions can be loaded at
+// once (see backend/internal/store's doc comment).
 
 import type {
   Competition,
+  CompetitionSession,
   FullState,
+  LocalCompetition,
   Report,
   RoomView,
   Session,
@@ -16,16 +20,29 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export const getSession = () => get<Session>("/api/session");
-export const getState = () => get<FullState>("/api/state");
-export const getReport = () => get<Report>("/api/report");
+export const getCompetitionSession = (compId: string) =>
+  get<CompetitionSession>(`/api/competitions/${compId}/session`);
+export const getState = (compId: string) =>
+  get<FullState>(`/api/competitions/${compId}/state`);
+export const getReport = (compId: string) =>
+  get<Report>(`/api/competitions/${compId}/report`);
 
-export const getRoomState = (roomId: number) =>
+export const getRoomState = (compId: string, roomId: number) =>
   get<{
     competition_id: string;
     timezone: string;
     schedule_errors: unknown[];
     room: RoomView;
-  }>(`/api/state/${roomId}`);
+  }>(`/api/competitions/${compId}/state/${roomId}`);
+
+// Every competition ever loaded on this server -- active and history alike.
+export async function listLocalCompetitions(): Promise<LocalCompetition[]> {
+  const res = await fetch("/api/competitions/local", {
+    credentials: "same-origin",
+  });
+  const body = await res.json();
+  return (body.competitions ?? []) as LocalCompetition[];
+}
 
 export async function searchCompetitions(q: string): Promise<Competition[]> {
   const res = await fetch(`/api/competitions?q=${encodeURIComponent(q)}`, {
@@ -56,6 +73,7 @@ export class ApiError extends Error {
 }
 
 export async function roomAction(
+  compId: string,
   roomId: number,
   action:
     | "advance"
@@ -67,12 +85,15 @@ export async function roomAction(
     | "day_start",
   expectedCurrentId: number,
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(`/api/rooms/${roomId}/${action}`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ expected_current_id: expectedCurrentId }),
-  });
+  const res = await fetch(
+    `/api/competitions/${compId}/rooms/${roomId}/${action}`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ expected_current_id: expectedCurrentId }),
+    },
+  );
   const body = await res.json().catch(() => ({}));
   if (!res.ok)
     throw new ApiError(
@@ -83,16 +104,23 @@ export async function roomAction(
 }
 
 export async function adjustTimes(
+  compId: string,
   activityId: number,
   actualStart: string | null,
   actualEnd: string | null,
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(`/api/activities/${activityId}/times`, {
-    method: "PATCH",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ actual_start: actualStart, actual_end: actualEnd }),
-  });
+  const res = await fetch(
+    `/api/competitions/${compId}/activities/${activityId}/times`,
+    {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        actual_start: actualStart,
+        actual_end: actualEnd,
+      }),
+    },
+  );
   const body = await res.json().catch(() => ({}));
   if (!res.ok)
     throw new ApiError(
@@ -103,15 +131,19 @@ export async function adjustTimes(
 }
 
 export async function adjustDayMark(
+  compId: string,
   roomId: number,
   occurredAt: string,
 ): Promise<Record<string, unknown>> {
-  const res = await fetch(`/api/rooms/${roomId}/day-mark`, {
-    method: "PATCH",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ occurred_at: occurredAt }),
-  });
+  const res = await fetch(
+    `/api/competitions/${compId}/rooms/${roomId}/day-mark`,
+    {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ occurred_at: occurredAt }),
+    },
+  );
   const body = await res.json().catch(() => ({}));
   if (!res.ok)
     throw new ApiError(
@@ -130,8 +162,8 @@ export interface ReconcileResult {
   schedule_errors: unknown[];
 }
 
-export async function reconcile(): Promise<ReconcileResult> {
-  const res = await fetch("/api/reconcile", {
+export async function reconcile(compId: string): Promise<ReconcileResult> {
+  const res = await fetch(`/api/competitions/${compId}/reconcile`, {
     method: "POST",
     credentials: "same-origin",
   });
@@ -151,12 +183,13 @@ export async function setupCompetition(
   schedule_errors: unknown[] | null;
   error?: string;
 }> {
-  const res = await fetch(`/api/setup${force ? "?force=true" : ""}`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ competition_id: competitionId }),
-  });
+  const res = await fetch(
+    `/api/competitions/${competitionId}/setup${force ? "?force=true" : ""}`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+    },
+  );
   const body = await res.json();
   if (!res.ok || !body.ok)
     throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status);

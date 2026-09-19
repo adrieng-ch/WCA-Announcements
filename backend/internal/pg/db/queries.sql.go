@@ -11,18 +11,20 @@ import (
 )
 
 const addAnnouncement = `-- name: AddAnnouncement :exec
-INSERT INTO announcements (room_id, activity_id, action, occurred_at) VALUES ($1, $2, $3, $4)
+INSERT INTO announcements (competition_id, room_id, activity_id, action, occurred_at) VALUES ($1, $2, $3, $4, $5)
 `
 
 type AddAnnouncementParams struct {
-	RoomID     int64
-	ActivityID int64
-	Action     string
-	OccurredAt time.Time
+	CompetitionID string
+	RoomID        int64
+	ActivityID    int64
+	Action        string
+	OccurredAt    time.Time
 }
 
 func (q *Queries) AddAnnouncement(ctx context.Context, arg AddAnnouncementParams) error {
 	_, err := q.db.Exec(ctx, addAnnouncement,
+		arg.CompetitionID,
 		arg.RoomID,
 		arg.ActivityID,
 		arg.Action,
@@ -31,112 +33,33 @@ func (q *Queries) AddAnnouncement(ctx context.Context, arg AddAnnouncementParams
 	return err
 }
 
-const setActualTimes = `-- name: SetActualTimes :exec
-UPDATE activities SET actual_start = $2, actual_end = $3 WHERE id = $1
+const addDayMark = `-- name: AddDayMark :exec
+
+INSERT INTO day_marks (competition_id, room_id, action, occurred_at) VALUES ($1, $2, $3, $4)
 `
 
-type SetActualTimesParams struct {
-	ID          int64
-	ActualStart *time.Time
-	ActualEnd   *time.Time
+type AddDayMarkParams struct {
+	CompetitionID string
+	RoomID        int64
+	Action        string
+	OccurredAt    time.Time
 }
 
-func (q *Queries) SetActualTimes(ctx context.Context, arg SetActualTimesParams) error {
-	_, err := q.db.Exec(ctx, setActualTimes, arg.ID, arg.ActualStart, arg.ActualEnd)
-	return err
-}
-
-const setTimerStart = `-- name: SetTimerStart :exec
-UPDATE activities SET timer_started_at = $2 WHERE id = $1
-`
-
-type SetTimerStartParams struct {
-	ID             int64
-	TimerStartedAt *time.Time
-}
-
-func (q *Queries) SetTimerStart(ctx context.Context, arg SetTimerStartParams) error {
-	_, err := q.db.Exec(ctx, setTimerStart, arg.ID, arg.TimerStartedAt)
-	return err
-}
-
-const updateActivitySchedule = `-- name: UpdateActivitySchedule :exec
-UPDATE activities SET
-  room_id = $2, activity_code = $3, name = $4, is_round = $5,
-  round_code = $6, group_number = $7, round_name = $8,
-  scheduled_start = $9, scheduled_end = $10, in_schedule = true
-WHERE id = $1
-`
-
-type UpdateActivityScheduleParams struct {
-	ID             int64
-	RoomID         int64
-	ActivityCode   string
-	Name           string
-	IsRound        bool
-	RoundCode      *string
-	GroupNumber    *int32
-	RoundName      *string
-	ScheduledStart time.Time
-	ScheduledEnd   time.Time
-}
-
-func (q *Queries) UpdateActivitySchedule(ctx context.Context, arg UpdateActivityScheduleParams) error {
-	_, err := q.db.Exec(ctx, updateActivitySchedule,
-		arg.ID, arg.RoomID, arg.ActivityCode, arg.Name, arg.IsRound,
-		arg.RoundCode, arg.GroupNumber, arg.RoundName, arg.ScheduledStart, arg.ScheduledEnd)
-	return err
-}
-
-const setInSchedule = `-- name: SetInSchedule :exec
-UPDATE activities SET in_schedule = $2 WHERE id = $1
-`
-
-func (q *Queries) SetInSchedule(ctx context.Context, id int64, inSchedule bool) error {
-	_, err := q.db.Exec(ctx, setInSchedule, id, inSchedule)
-	return err
-}
-
-const deleteActivity = `-- name: DeleteActivity :exec
-DELETE FROM activities WHERE id = $1
-`
-
-func (q *Queries) DeleteActivity(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, deleteActivity, id)
-	return err
-}
-
-const clearSyncGroupRooms = `-- name: ClearSyncGroups :exec
-DELETE FROM sync_group_rooms
-`
-
-func (q *Queries) ClearSyncGroups(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, clearSyncGroupRooms)
-	return err
-}
-
-const clearSyncGroupsHead = `-- name: ClearSyncGroupsHead :exec
-DELETE FROM sync_groups
-`
-
-func (q *Queries) ClearSyncGroupsHead(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, clearSyncGroupsHead)
-	return err
-}
-
-const rederiveRoomPointers = `-- name: RederiveRoomPointers :exec
-UPDATE rooms r SET current_activity_id =
-  (SELECT a.id FROM activities a WHERE a.room_id = r.id AND a.status = 'current' LIMIT 1)
-`
-
-func (q *Queries) RederiveRoomPointers(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, rederiveRoomPointers)
+// ---- day marks (per-room "end of day" / "start of day") ----
+func (q *Queries) AddDayMark(ctx context.Context, arg AddDayMarkParams) error {
+	_, err := q.db.Exec(ctx, addDayMark,
+		arg.CompetitionID,
+		arg.RoomID,
+		arg.Action,
+		arg.OccurredAt,
+	)
 	return err
 }
 
 const allActivities = `-- name: AllActivities :many
-SELECT activities.id, activities.room_id, activities.activity_code, activities.name, activities.is_round, activities.round_code, activities.group_number, activities.round_name, activities.scheduled_start, activities.scheduled_end, activities.status, activities.actual_start, activities.actual_end, activities.timer_started_at, r.name AS room_name
-FROM activities JOIN rooms r ON r.id = activities.room_id
+SELECT activities.id, activities.room_id, activities.activity_code, activities.name, activities.is_round, activities.round_code, activities.group_number, activities.round_name, activities.scheduled_start, activities.scheduled_end, activities.status, activities.actual_start, activities.actual_end, activities.in_schedule, activities.timer_started_at, activities.competition_id, r.name AS room_name
+FROM activities JOIN rooms r ON r.competition_id = activities.competition_id AND r.id = activities.room_id
+WHERE activities.competition_id = $1
 ORDER BY r.name, activities.scheduled_start, activities.activity_code
 `
 
@@ -145,8 +68,8 @@ type AllActivitiesRow struct {
 	RoomName string
 }
 
-func (q *Queries) AllActivities(ctx context.Context) ([]AllActivitiesRow, error) {
-	rows, err := q.db.Query(ctx, allActivities)
+func (q *Queries) AllActivities(ctx context.Context, competitionID string) ([]AllActivitiesRow, error) {
+	rows, err := q.db.Query(ctx, allActivities, competitionID)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +91,9 @@ func (q *Queries) AllActivities(ctx context.Context) ([]AllActivitiesRow, error)
 			&i.Activity.Status,
 			&i.Activity.ActualStart,
 			&i.Activity.ActualEnd,
+			&i.Activity.InSchedule,
 			&i.Activity.TimerStartedAt,
+			&i.Activity.CompetitionID,
 			&i.RoomName,
 		); err != nil {
 			return nil, err
@@ -181,31 +106,141 @@ func (q *Queries) AllActivities(ctx context.Context) ([]AllActivitiesRow, error)
 	return items, nil
 }
 
+const allDayMarks = `-- name: AllDayMarks :many
+SELECT id, room_id, action, occurred_at FROM day_marks WHERE competition_id = $1 ORDER BY occurred_at, id
+`
+
+type AllDayMarksRow struct {
+	ID         int64
+	RoomID     int64
+	Action     string
+	OccurredAt time.Time
+}
+
+func (q *Queries) AllDayMarks(ctx context.Context, competitionID string) ([]AllDayMarksRow, error) {
+	rows, err := q.db.Query(ctx, allDayMarks, competitionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AllDayMarksRow
+	for rows.Next() {
+		var i AllDayMarksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.Action,
+			&i.OccurredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const assignmentsForActivity = `-- name: AssignmentsForActivity :many
+SELECT person_name, role, station FROM assignments
+WHERE competition_id = $1 AND activity_id = $2
+ORDER BY role, station NULLS LAST, person_name
+`
+
+type AssignmentsForActivityParams struct {
+	CompetitionID string
+	ActivityID    int64
+}
+
+type AssignmentsForActivityRow struct {
+	PersonName string
+	Role       string
+	Station    *int32
+}
+
+func (q *Queries) AssignmentsForActivity(ctx context.Context, arg AssignmentsForActivityParams) ([]AssignmentsForActivityRow, error) {
+	rows, err := q.db.Query(ctx, assignmentsForActivity, arg.CompetitionID, arg.ActivityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AssignmentsForActivityRow
+	for rows.Next() {
+		var i AssignmentsForActivityRow
+		if err := rows.Scan(&i.PersonName, &i.Role, &i.Station); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const clearAssignments = `-- name: ClearAssignments :exec
+DELETE FROM assignments WHERE competition_id = $1
+`
+
+func (q *Queries) ClearAssignments(ctx context.Context, competitionID string) error {
+	_, err := q.db.Exec(ctx, clearAssignments, competitionID)
+	return err
+}
+
+const clearSyncGroups = `-- name: ClearSyncGroups :exec
+DELETE FROM sync_group_rooms WHERE competition_id = $1
+`
+
+func (q *Queries) ClearSyncGroups(ctx context.Context, competitionID string) error {
+	_, err := q.db.Exec(ctx, clearSyncGroups, competitionID)
+	return err
+}
+
+const clearSyncGroupsHead = `-- name: ClearSyncGroupsHead :exec
+DELETE FROM sync_groups WHERE competition_id = $1
+`
+
+func (q *Queries) ClearSyncGroupsHead(ctx context.Context, competitionID string) error {
+	_, err := q.db.Exec(ctx, clearSyncGroupsHead, competitionID)
+	return err
+}
+
 const counts = `-- name: Counts :one
 SELECT
   count(*) FILTER (WHERE status = 'done' AND in_schedule AND is_round)    AS done,
   count(*) FILTER (WHERE status = 'pending' AND in_schedule AND is_round) AS pending
-FROM activities WHERE room_id = $1
+FROM activities WHERE competition_id = $1 AND room_id = $2
 `
+
+type CountsParams struct {
+	CompetitionID string
+	RoomID        int64
+}
 
 type CountsRow struct {
 	Done    int64
 	Pending int64
 }
 
-func (q *Queries) Counts(ctx context.Context, roomID int64) (CountsRow, error) {
-	row := q.db.QueryRow(ctx, counts, roomID)
+func (q *Queries) Counts(ctx context.Context, arg CountsParams) (CountsRow, error) {
+	row := q.db.QueryRow(ctx, counts, arg.CompetitionID, arg.RoomID)
 	var i CountsRow
 	err := row.Scan(&i.Done, &i.Pending)
 	return i, err
 }
 
 const currentActivity = `-- name: CurrentActivity :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE room_id = $1 AND status = 'current' LIMIT 1
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'current' LIMIT 1
 `
 
-func (q *Queries) CurrentActivity(ctx context.Context, roomID int64) (Activity, error) {
-	row := q.db.QueryRow(ctx, currentActivity, roomID)
+type CurrentActivityParams struct {
+	CompetitionID string
+	RoomID        int64
+}
+
+func (q *Queries) CurrentActivity(ctx context.Context, arg CurrentActivityParams) (Activity, error) {
+	row := q.db.QueryRow(ctx, currentActivity, arg.CompetitionID, arg.RoomID)
 	var i Activity
 	err := row.Scan(
 		&i.ID,
@@ -221,17 +256,79 @@ func (q *Queries) CurrentActivity(ctx context.Context, roomID int64) (Activity, 
 		&i.Status,
 		&i.ActualStart,
 		&i.ActualEnd,
+		&i.InSchedule,
 		&i.TimerStartedAt,
+		&i.CompetitionID,
 	)
 	return i, err
 }
 
-const getActivity = `-- name: GetActivity :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE id = $1
+const dayMarksForRoom = `-- name: DayMarksForRoom :many
+SELECT id, room_id, action, occurred_at FROM day_marks WHERE competition_id = $1 AND room_id = $2 ORDER BY occurred_at, id
 `
 
-func (q *Queries) GetActivity(ctx context.Context, id int64) (Activity, error) {
-	row := q.db.QueryRow(ctx, getActivity, id)
+type DayMarksForRoomParams struct {
+	CompetitionID string
+	RoomID        int64
+}
+
+type DayMarksForRoomRow struct {
+	ID         int64
+	RoomID     int64
+	Action     string
+	OccurredAt time.Time
+}
+
+func (q *Queries) DayMarksForRoom(ctx context.Context, arg DayMarksForRoomParams) ([]DayMarksForRoomRow, error) {
+	rows, err := q.db.Query(ctx, dayMarksForRoom, arg.CompetitionID, arg.RoomID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DayMarksForRoomRow
+	for rows.Next() {
+		var i DayMarksForRoomRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.Action,
+			&i.OccurredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteActivity = `-- name: DeleteActivity :exec
+DELETE FROM activities WHERE competition_id = $1 AND id = $2
+`
+
+type DeleteActivityParams struct {
+	CompetitionID string
+	ID            int64
+}
+
+func (q *Queries) DeleteActivity(ctx context.Context, arg DeleteActivityParams) error {
+	_, err := q.db.Exec(ctx, deleteActivity, arg.CompetitionID, arg.ID)
+	return err
+}
+
+const getActivity = `-- name: GetActivity :one
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities WHERE competition_id = $1 AND id = $2
+`
+
+type GetActivityParams struct {
+	CompetitionID string
+	ID            int64
+}
+
+func (q *Queries) GetActivity(ctx context.Context, arg GetActivityParams) (Activity, error) {
+	row := q.db.QueryRow(ctx, getActivity, arg.CompetitionID, arg.ID)
 	var i Activity
 	err := row.Scan(
 		&i.ID,
@@ -247,18 +344,52 @@ func (q *Queries) GetActivity(ctx context.Context, id int64) (Activity, error) {
 		&i.Status,
 		&i.ActualStart,
 		&i.ActualEnd,
+		&i.InSchedule,
 		&i.TimerStartedAt,
+		&i.CompetitionID,
+	)
+	return i, err
+}
+
+const getCompetition = `-- name: GetCompetition :one
+SELECT id, name, timezone, wcif_path, schedule_errors, authorized_user_ids, created_at, updated_at FROM competitions WHERE id = $1
+`
+
+func (q *Queries) GetCompetition(ctx context.Context, id string) (Competition, error) {
+	row := q.db.QueryRow(ctx, getCompetition, id)
+	var i Competition
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Timezone,
+		&i.WcifPath,
+		&i.ScheduleErrors,
+		&i.AuthorizedUserIds,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const getRoom = `-- name: GetRoom :one
-SELECT id, name, color, current_activity_id FROM rooms WHERE id = $1
+SELECT id, name, color, current_activity_id FROM rooms WHERE competition_id = $1 AND id = $2
 `
 
-func (q *Queries) GetRoom(ctx context.Context, id int64) (Room, error) {
-	row := q.db.QueryRow(ctx, getRoom, id)
-	var i Room
+type GetRoomParams struct {
+	CompetitionID string
+	ID            int64
+}
+
+type GetRoomRow struct {
+	ID                int64
+	Name              string
+	Color             *string
+	CurrentActivityID *int64
+}
+
+func (q *Queries) GetRoom(ctx context.Context, arg GetRoomParams) (GetRoomRow, error) {
+	row := q.db.QueryRow(ctx, getRoom, arg.CompetitionID, arg.ID)
+	var i GetRoomRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -270,17 +401,18 @@ func (q *Queries) GetRoom(ctx context.Context, id int64) (Room, error) {
 
 const groupActivityIDs = `-- name: GroupActivityIDs :many
 SELECT id FROM activities
-WHERE room_id = $1 AND round_code = $2 AND group_number IS NOT NULL
+WHERE competition_id = $1 AND room_id = $2 AND round_code = $3 AND group_number IS NOT NULL
 ORDER BY scheduled_start, group_number
 `
 
 type GroupActivityIDsParams struct {
-	RoomID    int64
-	RoundCode *string
+	CompetitionID string
+	RoomID        int64
+	RoundCode     *string
 }
 
 func (q *Queries) GroupActivityIDs(ctx context.Context, arg GroupActivityIDsParams) ([]int64, error) {
-	rows, err := q.db.Query(ctx, groupActivityIDs, arg.RoomID, arg.RoundCode)
+	rows, err := q.db.Query(ctx, groupActivityIDs, arg.CompetitionID, arg.RoomID, arg.RoundCode)
 	if err != nil {
 		return nil, err
 	}
@@ -301,11 +433,12 @@ func (q *Queries) GroupActivityIDs(ctx context.Context, arg GroupActivityIDsPara
 
 const insertActivity = `-- name: InsertActivity :exec
 INSERT INTO activities
-(id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+(competition_id, id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 `
 
 type InsertActivityParams struct {
+	CompetitionID  string
 	ID             int64
 	RoomID         int64
 	ActivityCode   string
@@ -320,6 +453,7 @@ type InsertActivityParams struct {
 
 func (q *Queries) InsertActivity(ctx context.Context, arg InsertActivityParams) error {
 	_, err := q.db.Exec(ctx, insertActivity,
+		arg.CompetitionID,
 		arg.ID,
 		arg.RoomID,
 		arg.ActivityCode,
@@ -334,73 +468,124 @@ func (q *Queries) InsertActivity(ctx context.Context, arg InsertActivityParams) 
 	return err
 }
 
+const insertAssignment = `-- name: InsertAssignment :exec
+
+INSERT INTO assignments (competition_id, activity_id, person_name, role, station) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT DO NOTHING
+`
+
+type InsertAssignmentParams struct {
+	CompetitionID string
+	ActivityID    int64
+	PersonName    string
+	Role          string
+	Station       *int32
+}
+
+// ---- assignments (competitor / scrambler / runner per activity) ----
+func (q *Queries) InsertAssignment(ctx context.Context, arg InsertAssignmentParams) error {
+	_, err := q.db.Exec(ctx, insertAssignment,
+		arg.CompetitionID,
+		arg.ActivityID,
+		arg.PersonName,
+		arg.Role,
+		arg.Station,
+	)
+	return err
+}
+
 const insertRoom = `-- name: InsertRoom :exec
-INSERT INTO rooms (id, name, color) VALUES ($1, $2, $3)
+
+INSERT INTO rooms (competition_id, id, name, color) VALUES ($1, $2, $3, $4)
 `
 
 type InsertRoomParams struct {
-	ID    int64
-	Name  string
-	Color *string
+	CompetitionID string
+	ID            int64
+	Name          string
+	Color         *string
 }
 
+// cascades to every scoped table
 func (q *Queries) InsertRoom(ctx context.Context, arg InsertRoomParams) error {
-	_, err := q.db.Exec(ctx, insertRoom, arg.ID, arg.Name, arg.Color)
+	_, err := q.db.Exec(ctx, insertRoom,
+		arg.CompetitionID,
+		arg.ID,
+		arg.Name,
+		arg.Color,
+	)
 	return err
 }
 
 const insertSyncGroup = `-- name: InsertSyncGroup :exec
-INSERT INTO sync_groups (id, round_code, scheduled_start) VALUES ($1, $2, $3)
+INSERT INTO sync_groups (competition_id, id, round_code, scheduled_start) VALUES ($1, $2, $3, $4)
 `
 
 type InsertSyncGroupParams struct {
+	CompetitionID  string
 	ID             int64
 	RoundCode      string
 	ScheduledStart time.Time
 }
 
 func (q *Queries) InsertSyncGroup(ctx context.Context, arg InsertSyncGroupParams) error {
-	_, err := q.db.Exec(ctx, insertSyncGroup, arg.ID, arg.RoundCode, arg.ScheduledStart)
+	_, err := q.db.Exec(ctx, insertSyncGroup,
+		arg.CompetitionID,
+		arg.ID,
+		arg.RoundCode,
+		arg.ScheduledStart,
+	)
 	return err
 }
 
 const insertSyncGroupRoom = `-- name: InsertSyncGroupRoom :exec
-INSERT INTO sync_group_rooms (sync_group_id, room_id) VALUES ($1, $2)
+INSERT INTO sync_group_rooms (competition_id, sync_group_id, room_id) VALUES ($1, $2, $3)
 `
 
 type InsertSyncGroupRoomParams struct {
-	SyncGroupID int64
-	RoomID      int64
+	CompetitionID string
+	SyncGroupID   int64
+	RoomID        int64
 }
 
 func (q *Queries) InsertSyncGroupRoom(ctx context.Context, arg InsertSyncGroupRoomParams) error {
-	_, err := q.db.Exec(ctx, insertSyncGroupRoom, arg.SyncGroupID, arg.RoomID)
+	_, err := q.db.Exec(ctx, insertSyncGroupRoom, arg.CompetitionID, arg.SyncGroupID, arg.RoomID)
 	return err
 }
 
 const lastAnnouncement = `-- name: LastAnnouncement :one
 SELECT action, activity_id FROM announcements
-WHERE room_id = $1 ORDER BY occurred_at DESC, id DESC LIMIT 1
+WHERE competition_id = $1 AND room_id = $2 ORDER BY occurred_at DESC, id DESC LIMIT 1
 `
+
+type LastAnnouncementParams struct {
+	CompetitionID string
+	RoomID        int64
+}
 
 type LastAnnouncementRow struct {
 	Action     string
 	ActivityID int64
 }
 
-func (q *Queries) LastAnnouncement(ctx context.Context, roomID int64) (LastAnnouncementRow, error) {
-	row := q.db.QueryRow(ctx, lastAnnouncement, roomID)
+func (q *Queries) LastAnnouncement(ctx context.Context, arg LastAnnouncementParams) (LastAnnouncementRow, error) {
+	row := q.db.QueryRow(ctx, lastAnnouncement, arg.CompetitionID, arg.RoomID)
 	var i LastAnnouncementRow
 	err := row.Scan(&i.Action, &i.ActivityID)
 	return i, err
 }
 
 const latestDone = `-- name: LatestDone :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE room_id = $1 AND status = 'done' ORDER BY scheduled_start DESC LIMIT 1
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'done' ORDER BY scheduled_start DESC LIMIT 1
 `
 
-func (q *Queries) LatestDone(ctx context.Context, roomID int64) (Activity, error) {
-	row := q.db.QueryRow(ctx, latestDone, roomID)
+type LatestDoneParams struct {
+	CompetitionID string
+	RoomID        int64
+}
+
+func (q *Queries) LatestDone(ctx context.Context, arg LatestDoneParams) (Activity, error) {
+	row := q.db.QueryRow(ctx, latestDone, arg.CompetitionID, arg.RoomID)
 	var i Activity
 	err := row.Scan(
 		&i.ID,
@@ -416,25 +601,53 @@ func (q *Queries) LatestDone(ctx context.Context, roomID int64) (Activity, error
 		&i.Status,
 		&i.ActualStart,
 		&i.ActualEnd,
+		&i.InSchedule,
 		&i.TimerStartedAt,
+		&i.CompetitionID,
 	)
 	return i, err
 }
 
-const listMeta = `-- name: ListMeta :many
-SELECT key, value FROM meta
+const listCompetitions = `-- name: ListCompetitions :many
+SELECT
+  c.id, c.name, c.timezone, c.created_at, c.updated_at,
+  count(r.id) AS room_count,
+  count(*) FILTER (WHERE a.status IN ('pending','current') AND a.in_schedule AND a.is_round) AS open_count
+FROM competitions c
+LEFT JOIN rooms r ON r.competition_id = c.id
+LEFT JOIN activities a ON a.competition_id = c.id
+GROUP BY c.id
+ORDER BY c.created_at DESC
 `
 
-func (q *Queries) ListMeta(ctx context.Context) ([]Meta, error) {
-	rows, err := q.db.Query(ctx, listMeta)
+type ListCompetitionsRow struct {
+	ID        string
+	Name      string
+	Timezone  string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	RoomCount int64
+	OpenCount int64
+}
+
+func (q *Queries) ListCompetitions(ctx context.Context) ([]ListCompetitionsRow, error) {
+	rows, err := q.db.Query(ctx, listCompetitions)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Meta
+	var items []ListCompetitionsRow
 	for rows.Next() {
-		var i Meta
-		if err := rows.Scan(&i.Key, &i.Value); err != nil {
+		var i ListCompetitionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Timezone,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.RoomCount,
+			&i.OpenCount,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -446,18 +659,25 @@ func (q *Queries) ListMeta(ctx context.Context) ([]Meta, error) {
 }
 
 const listRooms = `-- name: ListRooms :many
-SELECT id, name, color, current_activity_id FROM rooms ORDER BY id
+SELECT id, name, color, current_activity_id FROM rooms WHERE competition_id = $1 ORDER BY id
 `
 
-func (q *Queries) ListRooms(ctx context.Context) ([]Room, error) {
-	rows, err := q.db.Query(ctx, listRooms)
+type ListRoomsRow struct {
+	ID                int64
+	Name              string
+	Color             *string
+	CurrentActivityID *int64
+}
+
+func (q *Queries) ListRooms(ctx context.Context, competitionID string) ([]ListRoomsRow, error) {
+	rows, err := q.db.Query(ctx, listRooms, competitionID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Room
+	var items []ListRoomsRow
 	for rows.Next() {
-		var i Room
+		var i ListRoomsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
@@ -475,48 +695,65 @@ func (q *Queries) ListRooms(ctx context.Context) ([]Room, error) {
 }
 
 const markCurrent = `-- name: MarkCurrent :exec
-UPDATE activities SET status = 'current', actual_start = $2 WHERE id = $1
+UPDATE activities SET status = 'current', actual_start = $3 WHERE competition_id = $1 AND id = $2
 `
 
 type MarkCurrentParams struct {
-	ID          int64
-	ActualStart *time.Time
+	CompetitionID string
+	ID            int64
+	ActualStart   *time.Time
 }
 
 func (q *Queries) MarkCurrent(ctx context.Context, arg MarkCurrentParams) error {
-	_, err := q.db.Exec(ctx, markCurrent, arg.ID, arg.ActualStart)
+	_, err := q.db.Exec(ctx, markCurrent, arg.CompetitionID, arg.ID, arg.ActualStart)
 	return err
 }
 
 const markDone = `-- name: MarkDone :exec
-UPDATE activities SET status = 'done', actual_end = $2 WHERE id = $1
+UPDATE activities SET status = 'done', actual_end = $3 WHERE competition_id = $1 AND id = $2
 `
 
 type MarkDoneParams struct {
-	ID        int64
-	ActualEnd *time.Time
+	CompetitionID string
+	ID            int64
+	ActualEnd     *time.Time
 }
 
 func (q *Queries) MarkDone(ctx context.Context, arg MarkDoneParams) error {
-	_, err := q.db.Exec(ctx, markDone, arg.ID, arg.ActualEnd)
+	_, err := q.db.Exec(ctx, markDone, arg.CompetitionID, arg.ID, arg.ActualEnd)
 	return err
 }
 
 const markPending = `-- name: MarkPending :exec
-UPDATE activities SET status = 'pending', actual_start = NULL, actual_end = NULL WHERE id = $1
+UPDATE activities SET status = 'pending', actual_start = NULL, actual_end = NULL WHERE competition_id = $1 AND id = $2
 `
 
-func (q *Queries) MarkPending(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, markPending, id)
+type MarkPendingParams struct {
+	CompetitionID string
+	ID            int64
+}
+
+func (q *Queries) MarkPending(ctx context.Context, arg MarkPendingParams) error {
+	_, err := q.db.Exec(ctx, markPending, arg.CompetitionID, arg.ID)
 	return err
 }
 
-const nextPending = `-- name: NextPending :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE room_id = $1 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT 1
+const nextOtherActivity = `-- name: NextOtherActivity :one
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities
+WHERE competition_id = $1 AND room_id = $2 AND NOT is_round AND in_schedule AND scheduled_start >= $3
+ORDER BY scheduled_start LIMIT 1
 `
 
-func (q *Queries) NextPending(ctx context.Context, roomID int64) (Activity, error) {
-	row := q.db.QueryRow(ctx, nextPending, roomID)
+type NextOtherActivityParams struct {
+	CompetitionID  string
+	RoomID         int64
+	ScheduledStart time.Time
+}
+
+// The next non-round logistics block (lunch, checkin, ...) at or after
+// `after` -- display-only, see the comment above NextPending.
+func (q *Queries) NextOtherActivity(ctx context.Context, arg NextOtherActivityParams) (Activity, error) {
+	row := q.db.QueryRow(ctx, nextOtherActivity, arg.CompetitionID, arg.RoomID, arg.ScheduledStart)
 	var i Activity
 	err := row.Scan(
 		&i.ID,
@@ -532,22 +769,61 @@ func (q *Queries) NextPending(ctx context.Context, roomID int64) (Activity, erro
 		&i.Status,
 		&i.ActualStart,
 		&i.ActualEnd,
+		&i.InSchedule,
 		&i.TimerStartedAt,
+		&i.CompetitionID,
+	)
+	return i, err
+}
+
+const nextPending = `-- name: NextPending :one
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT 1
+`
+
+type NextPendingParams struct {
+	CompetitionID string
+	RoomID        int64
+}
+
+// Only real rounds (is_round) occupy the pointer: "other-*" logistics blocks
+// (lunch, checkin, ...) are schedule/display metadata only, never something
+// to Advance/Finish through. See NextOtherActivity for the display-only side.
+func (q *Queries) NextPending(ctx context.Context, arg NextPendingParams) (Activity, error) {
+	row := q.db.QueryRow(ctx, nextPending, arg.CompetitionID, arg.RoomID)
+	var i Activity
+	err := row.Scan(
+		&i.ID,
+		&i.RoomID,
+		&i.ActivityCode,
+		&i.Name,
+		&i.IsRound,
+		&i.RoundCode,
+		&i.GroupNumber,
+		&i.RoundName,
+		&i.ScheduledStart,
+		&i.ScheduledEnd,
+		&i.Status,
+		&i.ActualStart,
+		&i.ActualEnd,
+		&i.InSchedule,
+		&i.TimerStartedAt,
+		&i.CompetitionID,
 	)
 	return i, err
 }
 
 const nextUp = `-- name: NextUp :many
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE room_id = $1 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT $2
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT $3
 `
 
 type NextUpParams struct {
-	RoomID int64
-	Limit  int32
+	CompetitionID string
+	RoomID        int64
+	Limit         int32
 }
 
 func (q *Queries) NextUp(ctx context.Context, arg NextUpParams) ([]Activity, error) {
-	rows, err := q.db.Query(ctx, nextUp, arg.RoomID, arg.Limit)
+	rows, err := q.db.Query(ctx, nextUp, arg.CompetitionID, arg.RoomID, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -569,88 +845,9 @@ func (q *Queries) NextUp(ctx context.Context, arg NextUpParams) ([]Activity, err
 			&i.Status,
 			&i.ActualStart,
 			&i.ActualEnd,
+			&i.InSchedule,
 			&i.TimerStartedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const nextOtherActivity = `-- name: NextOtherActivity :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities
-WHERE room_id = $1 AND NOT is_round AND in_schedule AND scheduled_start >= $2
-ORDER BY scheduled_start LIMIT 1
-`
-
-type NextOtherActivityParams struct {
-	RoomID         int64
-	ScheduledStart time.Time
-}
-
-func (q *Queries) NextOtherActivity(ctx context.Context, arg NextOtherActivityParams) (Activity, error) {
-	row := q.db.QueryRow(ctx, nextOtherActivity, arg.RoomID, arg.ScheduledStart)
-	var i Activity
-	err := row.Scan(
-		&i.ID,
-		&i.RoomID,
-		&i.ActivityCode,
-		&i.Name,
-		&i.IsRound,
-		&i.RoundCode,
-		&i.GroupNumber,
-		&i.RoundName,
-		&i.ScheduledStart,
-		&i.ScheduledEnd,
-		&i.Status,
-		&i.ActualStart,
-		&i.ActualEnd,
-		&i.TimerStartedAt,
-	)
-	return i, err
-}
-
-const overlappingOtherActivities = `-- name: OverlappingOtherActivities :many
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities
-WHERE room_id = $1 AND NOT is_round AND in_schedule
-  AND scheduled_start < $3 AND scheduled_end > $2
-ORDER BY scheduled_start
-`
-
-type OverlappingOtherActivitiesParams struct {
-	RoomID         int64
-	ScheduledStart time.Time
-	ScheduledEnd   time.Time
-}
-
-func (q *Queries) OverlappingOtherActivities(ctx context.Context, arg OverlappingOtherActivitiesParams) ([]Activity, error) {
-	rows, err := q.db.Query(ctx, overlappingOtherActivities, arg.RoomID, arg.ScheduledStart, arg.ScheduledEnd)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Activity
-	for rows.Next() {
-		var i Activity
-		if err := rows.Scan(
-			&i.ID,
-			&i.RoomID,
-			&i.ActivityCode,
-			&i.Name,
-			&i.IsRound,
-			&i.RoundCode,
-			&i.GroupNumber,
-			&i.RoundName,
-			&i.ScheduledStart,
-			&i.ScheduledEnd,
-			&i.Status,
-			&i.ActualStart,
-			&i.ActualEnd,
-			&i.TimerStartedAt,
+			&i.CompetitionID,
 		); err != nil {
 			return nil, err
 		}
@@ -665,8 +862,9 @@ func (q *Queries) OverlappingOtherActivities(ctx context.Context, arg Overlappin
 const operatorLog = `-- name: OperatorLog :many
 SELECT r.name AS room, a.activity_code, a.name, an.action, an.occurred_at
 FROM announcements an
-JOIN activities a ON a.id = an.activity_id
-JOIN rooms r ON r.id = an.room_id
+JOIN activities a ON a.competition_id = an.competition_id AND a.id = an.activity_id
+JOIN rooms r ON r.competition_id = an.competition_id AND r.id = an.room_id
+WHERE an.competition_id = $1
 ORDER BY an.occurred_at, an.id
 `
 
@@ -678,8 +876,8 @@ type OperatorLogRow struct {
 	OccurredAt   time.Time
 }
 
-func (q *Queries) OperatorLog(ctx context.Context) ([]OperatorLogRow, error) {
-	rows, err := q.db.Query(ctx, operatorLog)
+func (q *Queries) OperatorLog(ctx context.Context, competitionID string) ([]OperatorLogRow, error) {
+	rows, err := q.db.Query(ctx, operatorLog, competitionID)
 	if err != nil {
 		return nil, err
 	}
@@ -706,24 +904,32 @@ func (q *Queries) OperatorLog(ctx context.Context) ([]OperatorLogRow, error) {
 
 const otherRoomsInSyncGroup = `-- name: OtherRoomsInSyncGroup :many
 SELECT r.id, r.name, r.color, r.current_activity_id FROM sync_group_rooms sgr
-JOIN rooms r ON r.id = sgr.room_id
-WHERE sgr.sync_group_id = $1 AND sgr.room_id != $2 ORDER BY r.name
+JOIN rooms r ON r.competition_id = sgr.competition_id AND r.id = sgr.room_id
+WHERE sgr.competition_id = $1 AND sgr.sync_group_id = $2 AND sgr.room_id != $3 ORDER BY r.name
 `
 
 type OtherRoomsInSyncGroupParams struct {
-	SyncGroupID int64
-	RoomID      int64
+	CompetitionID string
+	SyncGroupID   int64
+	RoomID        int64
 }
 
-func (q *Queries) OtherRoomsInSyncGroup(ctx context.Context, arg OtherRoomsInSyncGroupParams) ([]Room, error) {
-	rows, err := q.db.Query(ctx, otherRoomsInSyncGroup, arg.SyncGroupID, arg.RoomID)
+type OtherRoomsInSyncGroupRow struct {
+	ID                int64
+	Name              string
+	Color             *string
+	CurrentActivityID *int64
+}
+
+func (q *Queries) OtherRoomsInSyncGroup(ctx context.Context, arg OtherRoomsInSyncGroupParams) ([]OtherRoomsInSyncGroupRow, error) {
+	rows, err := q.db.Query(ctx, otherRoomsInSyncGroup, arg.CompetitionID, arg.SyncGroupID, arg.RoomID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Room
+	var items []OtherRoomsInSyncGroupRow
 	for rows.Next() {
-		var i Room
+		var i OtherRoomsInSyncGroupRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
@@ -740,122 +946,54 @@ func (q *Queries) OtherRoomsInSyncGroup(ctx context.Context, arg OtherRoomsInSyn
 	return items, nil
 }
 
-const reset = `-- name: Reset :exec
-
-TRUNCATE rooms, activities, sync_groups, sync_group_rooms, announcements, meta, assignments, day_marks RESTART IDENTITY CASCADE
+const overlappingOtherActivities = `-- name: OverlappingOtherActivities :many
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities
+WHERE competition_id = $1 AND room_id = $2 AND NOT is_round AND in_schedule
+  AND scheduled_start < $4 AND scheduled_end > $3
+ORDER BY scheduled_start
 `
 
-// sqlc source. The checked-in internal/pg/db/*.go is hand-maintained to match
-// `sqlc generate` output (pgx/v5). Regenerate with `sqlc generate` from api/.
-func (q *Queries) Reset(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, reset)
-	return err
+type OverlappingOtherActivitiesParams struct {
+	CompetitionID  string
+	RoomID         int64
+	ScheduledEnd   time.Time
+	ScheduledStart time.Time
 }
 
-const restoreCurrent = `-- name: RestoreCurrent :exec
-UPDATE activities SET status = 'current', actual_end = NULL WHERE id = $1
-`
-
-func (q *Queries) RestoreCurrent(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, restoreCurrent, id)
-	return err
-}
-
-const setMeta = `-- name: SetMeta :exec
-INSERT INTO meta (key, value) VALUES ($1, $2)
-ON CONFLICT (key) DO UPDATE SET value = excluded.value
-`
-
-type SetMetaParams struct {
-	Key   string
-	Value string
-}
-
-func (q *Queries) SetMeta(ctx context.Context, arg SetMetaParams) error {
-	_, err := q.db.Exec(ctx, setMeta, arg.Key, arg.Value)
-	return err
-}
-
-const setRoomPointer = `-- name: SetRoomPointer :exec
-UPDATE rooms SET current_activity_id = $2 WHERE id = $1
-`
-
-type SetRoomPointerParams struct {
-	ID                int64
-	CurrentActivityID *int64
-}
-
-func (q *Queries) SetRoomPointer(ctx context.Context, arg SetRoomPointerParams) error {
-	_, err := q.db.Exec(ctx, setRoomPointer, arg.ID, arg.CurrentActivityID)
-	return err
-}
-
-const syncGroupID = `-- name: SyncGroupID :one
-SELECT sg.id FROM sync_groups sg
-JOIN sync_group_rooms sgr ON sgr.sync_group_id = sg.id
-WHERE sg.round_code = $1 AND sgr.room_id = $2 LIMIT 1
-`
-
-type SyncGroupIDParams struct {
-	RoundCode string
-	RoomID    int64
-}
-
-func (q *Queries) SyncGroupID(ctx context.Context, arg SyncGroupIDParams) (int64, error) {
-	row := q.db.QueryRow(ctx, syncGroupID, arg.RoundCode, arg.RoomID)
-	var id int64
-	err := row.Scan(&id)
-	return id, err
-}
-
-const insertAssignment = `-- name: InsertAssignment :exec
-INSERT INTO assignments (activity_id, person_name, role, station) VALUES ($1, $2, $3, $4)
-ON CONFLICT DO NOTHING
-`
-
-type InsertAssignmentParams struct {
-	ActivityID int64
-	PersonName string
-	Role       string
-	Station    *int32
-}
-
-func (q *Queries) InsertAssignment(ctx context.Context, arg InsertAssignmentParams) error {
-	_, err := q.db.Exec(ctx, insertAssignment, arg.ActivityID, arg.PersonName, arg.Role, arg.Station)
-	return err
-}
-
-const clearAssignments = `-- name: ClearAssignments :exec
-DELETE FROM assignments
-`
-
-func (q *Queries) ClearAssignments(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, clearAssignments)
-	return err
-}
-
-const assignmentsForActivity = `-- name: AssignmentsForActivity :many
-SELECT person_name, role, station FROM assignments
-WHERE activity_id = $1
-ORDER BY role, station NULLS LAST, person_name
-`
-
-type AssignmentsForActivityRow struct {
-	PersonName string
-	Role       string
-	Station    *int32
-}
-
-func (q *Queries) AssignmentsForActivity(ctx context.Context, activityID int64) ([]AssignmentsForActivityRow, error) {
-	rows, err := q.db.Query(ctx, assignmentsForActivity, activityID)
+// Non-round logistics blocks running in PARALLEL with [$3, $4) -- a
+// different event's prep alongside the current round, not a "next" gap.
+func (q *Queries) OverlappingOtherActivities(ctx context.Context, arg OverlappingOtherActivitiesParams) ([]Activity, error) {
+	rows, err := q.db.Query(ctx, overlappingOtherActivities,
+		arg.CompetitionID,
+		arg.RoomID,
+		arg.ScheduledEnd,
+		arg.ScheduledStart,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []AssignmentsForActivityRow
+	var items []Activity
 	for rows.Next() {
-		var i AssignmentsForActivityRow
-		if err := rows.Scan(&i.PersonName, &i.Role, &i.Station); err != nil {
+		var i Activity
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.ActivityCode,
+			&i.Name,
+			&i.IsRound,
+			&i.RoundCode,
+			&i.GroupNumber,
+			&i.RoundName,
+			&i.ScheduledStart,
+			&i.ScheduledEnd,
+			&i.Status,
+			&i.ActualStart,
+			&i.ActualEnd,
+			&i.InSchedule,
+			&i.TimerStartedAt,
+			&i.CompetitionID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -866,18 +1004,58 @@ func (q *Queries) AssignmentsForActivity(ctx context.Context, activityID int64) 
 	return items, nil
 }
 
-const addDayMark = `-- name: AddDayMark :exec
-INSERT INTO day_marks (room_id, action, occurred_at) VALUES ($1, $2, $3)
+const rederiveRoomPointers = `-- name: RederiveRoomPointers :exec
+UPDATE rooms r SET current_activity_id =
+  (SELECT a.id FROM activities a WHERE a.competition_id = r.competition_id AND a.room_id = r.id AND a.status = 'current' LIMIT 1)
+WHERE r.competition_id = $1
 `
 
-type AddDayMarkParams struct {
-	RoomID     int64
-	Action     string
-	OccurredAt time.Time
+func (q *Queries) RederiveRoomPointers(ctx context.Context, competitionID string) error {
+	_, err := q.db.Exec(ctx, rederiveRoomPointers, competitionID)
+	return err
 }
 
-func (q *Queries) AddDayMark(ctx context.Context, arg AddDayMarkParams) error {
-	_, err := q.db.Exec(ctx, addDayMark, arg.RoomID, arg.Action, arg.OccurredAt)
+const resetCompetition = `-- name: ResetCompetition :exec
+DELETE FROM competitions WHERE id = $1
+`
+
+func (q *Queries) ResetCompetition(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, resetCompetition, id)
+	return err
+}
+
+const restoreCurrent = `-- name: RestoreCurrent :exec
+UPDATE activities SET status = 'current', actual_end = NULL WHERE competition_id = $1 AND id = $2
+`
+
+type RestoreCurrentParams struct {
+	CompetitionID string
+	ID            int64
+}
+
+func (q *Queries) RestoreCurrent(ctx context.Context, arg RestoreCurrentParams) error {
+	_, err := q.db.Exec(ctx, restoreCurrent, arg.CompetitionID, arg.ID)
+	return err
+}
+
+const setActualTimes = `-- name: SetActualTimes :exec
+UPDATE activities SET actual_start = $3, actual_end = $4 WHERE competition_id = $1 AND id = $2
+`
+
+type SetActualTimesParams struct {
+	CompetitionID string
+	ID            int64
+	ActualStart   *time.Time
+	ActualEnd     *time.Time
+}
+
+func (q *Queries) SetActualTimes(ctx context.Context, arg SetActualTimesParams) error {
+	_, err := q.db.Exec(ctx, setActualTimes,
+		arg.CompetitionID,
+		arg.ID,
+		arg.ActualStart,
+		arg.ActualEnd,
+	)
 	return err
 }
 
@@ -895,64 +1073,142 @@ func (q *Queries) SetDayMarkTime(ctx context.Context, arg SetDayMarkTimeParams) 
 	return err
 }
 
-const dayMarksForRoom = `-- name: DayMarksForRoom :many
-SELECT id, room_id, action, occurred_at FROM day_marks WHERE room_id = $1 ORDER BY occurred_at, id
+const setInSchedule = `-- name: SetInSchedule :exec
+UPDATE activities SET in_schedule = $3 WHERE competition_id = $1 AND id = $2
 `
 
-type DayMarksForRoomRow struct {
-	ID         int64
-	RoomID     int64
-	Action     string
-	OccurredAt time.Time
+type SetInScheduleParams struct {
+	CompetitionID string
+	ID            int64
+	InSchedule    bool
 }
 
-func (q *Queries) DayMarksForRoom(ctx context.Context, roomID int64) ([]DayMarksForRoomRow, error) {
-	rows, err := q.db.Query(ctx, dayMarksForRoom, roomID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []DayMarksForRoomRow
-	for rows.Next() {
-		var i DayMarksForRoomRow
-		if err := rows.Scan(&i.ID, &i.RoomID, &i.Action, &i.OccurredAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+func (q *Queries) SetInSchedule(ctx context.Context, arg SetInScheduleParams) error {
+	_, err := q.db.Exec(ctx, setInSchedule, arg.CompetitionID, arg.ID, arg.InSchedule)
+	return err
 }
 
-const allDayMarks = `-- name: AllDayMarks :many
-SELECT id, room_id, action, occurred_at FROM day_marks ORDER BY occurred_at, id
+const setRoomPointer = `-- name: SetRoomPointer :exec
+UPDATE rooms SET current_activity_id = $3 WHERE competition_id = $1 AND id = $2
 `
 
-type AllDayMarksRow struct {
-	ID         int64
-	RoomID     int64
-	Action     string
-	OccurredAt time.Time
+type SetRoomPointerParams struct {
+	CompetitionID     string
+	ID                int64
+	CurrentActivityID *int64
 }
 
-func (q *Queries) AllDayMarks(ctx context.Context) ([]AllDayMarksRow, error) {
-	rows, err := q.db.Query(ctx, allDayMarks)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []AllDayMarksRow
-	for rows.Next() {
-		var i AllDayMarksRow
-		if err := rows.Scan(&i.ID, &i.RoomID, &i.Action, &i.OccurredAt); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+func (q *Queries) SetRoomPointer(ctx context.Context, arg SetRoomPointerParams) error {
+	_, err := q.db.Exec(ctx, setRoomPointer, arg.CompetitionID, arg.ID, arg.CurrentActivityID)
+	return err
+}
+
+const setTimerStart = `-- name: SetTimerStart :exec
+UPDATE activities SET timer_started_at = $3 WHERE competition_id = $1 AND id = $2
+`
+
+type SetTimerStartParams struct {
+	CompetitionID  string
+	ID             int64
+	TimerStartedAt *time.Time
+}
+
+func (q *Queries) SetTimerStart(ctx context.Context, arg SetTimerStartParams) error {
+	_, err := q.db.Exec(ctx, setTimerStart, arg.CompetitionID, arg.ID, arg.TimerStartedAt)
+	return err
+}
+
+const syncGroupID = `-- name: SyncGroupID :one
+SELECT sg.id FROM sync_groups sg
+JOIN sync_group_rooms sgr ON sgr.competition_id = sg.competition_id AND sgr.sync_group_id = sg.id
+WHERE sg.competition_id = $1 AND sg.round_code = $2 AND sgr.room_id = $3 LIMIT 1
+`
+
+type SyncGroupIDParams struct {
+	CompetitionID string
+	RoundCode     string
+	RoomID        int64
+}
+
+func (q *Queries) SyncGroupID(ctx context.Context, arg SyncGroupIDParams) (int64, error) {
+	row := q.db.QueryRow(ctx, syncGroupID, arg.CompetitionID, arg.RoundCode, arg.RoomID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const updateActivitySchedule = `-- name: UpdateActivitySchedule :exec
+
+UPDATE activities SET
+  room_id = $3, activity_code = $4, name = $5, is_round = $6,
+  round_code = $7, group_number = $8, round_name = $9,
+  scheduled_start = $10, scheduled_end = $11, in_schedule = true
+WHERE competition_id = $1 AND id = $2
+`
+
+type UpdateActivityScheduleParams struct {
+	CompetitionID  string
+	ID             int64
+	RoomID         int64
+	ActivityCode   string
+	Name           string
+	IsRound        bool
+	RoundCode      *string
+	GroupNumber    *int32
+	RoundName      *string
+	ScheduledStart time.Time
+	ScheduledEnd   time.Time
+}
+
+// ---- reconcile (mid-competition schedule edits) ----
+func (q *Queries) UpdateActivitySchedule(ctx context.Context, arg UpdateActivityScheduleParams) error {
+	_, err := q.db.Exec(ctx, updateActivitySchedule,
+		arg.CompetitionID,
+		arg.ID,
+		arg.RoomID,
+		arg.ActivityCode,
+		arg.Name,
+		arg.IsRound,
+		arg.RoundCode,
+		arg.GroupNumber,
+		arg.RoundName,
+		arg.ScheduledStart,
+		arg.ScheduledEnd,
+	)
+	return err
+}
+
+const upsertCompetition = `-- name: UpsertCompetition :exec
+
+
+INSERT INTO competitions (id, name, timezone, wcif_path, schedule_errors, authorized_user_ids, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, now())
+ON CONFLICT (id) DO UPDATE SET
+  name = excluded.name, timezone = excluded.timezone, wcif_path = excluded.wcif_path,
+  schedule_errors = excluded.schedule_errors, authorized_user_ids = excluded.authorized_user_ids,
+  updated_at = now()
+`
+
+type UpsertCompetitionParams struct {
+	ID                string
+	Name              string
+	Timezone          string
+	WcifPath          *string
+	ScheduleErrors    string
+	AuthorizedUserIds string
+}
+
+// sqlc source. The checked-in internal/pg/db/*.go is hand-maintained to match
+// `sqlc generate` output (pgx/v5). Regenerate with `sqlc generate` from api/.
+// ---- competitions ----
+func (q *Queries) UpsertCompetition(ctx context.Context, arg UpsertCompetitionParams) error {
+	_, err := q.db.Exec(ctx, upsertCompetition,
+		arg.ID,
+		arg.Name,
+		arg.Timezone,
+		arg.WcifPath,
+		arg.ScheduleErrors,
+		arg.AuthorizedUserIds,
+	)
+	return err
 }

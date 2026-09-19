@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { adjustTimes, getReport, getSession } from "@/lib/api";
+import { adjustTimes, getCompetitionSession, getReport } from "@/lib/api";
 import { deltaLabel, fromDatetimeLocal, toDatetimeLocal } from "@/lib/format";
-import type { Report, ReportActivity, Session } from "@/lib/types";
+import type { CompetitionSession, Report, ReportActivity } from "@/lib/types";
 
 const deltaCls = {
   late: "text-red-600 dark:text-red-400 font-semibold",
@@ -35,25 +35,25 @@ function dayTime(day: number, hm: string | null, refDay = 0): string {
   return day && day !== refDay ? `Day ${day} · ${hm}` : hm;
 }
 
-export function ReportView() {
+export function ReportView({ compId }: { compId: string }) {
   const [rep, setRep] = useState<Report | null>(null);
   const [err, setErr] = useState("");
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<CompetitionSession | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setRep(await getReport());
+      setRep(await getReport(compId));
     } catch (e) {
       setErr(String(e));
     }
-  }, []);
+  }, [compId]);
 
   useEffect(() => {
     void load();
-    getSession()
+    getCompetitionSession(compId)
       .then(setSession)
       .catch(() => {});
-  }, [load]);
+  }, [load, compId]);
 
   const canEdit = session?.is_operator !== false;
 
@@ -79,7 +79,7 @@ export function ReportView() {
     return (
       <div className="p-8 text-sm text-neutral-500">
         No competition loaded yet — nothing to report.{" "}
-        <Link href="/setup" className="text-blue-600 dark:text-blue-400">
+        <Link href="/" className="text-blue-600 dark:text-blue-400">
           Choose one →
         </Link>
       </div>
@@ -104,26 +104,26 @@ export function ReportView() {
           Print / PDF
         </button>
         <a
-          href="/api/report.csv"
+          href={`/api/competitions/${compId}/report.csv`}
           className="print:hidden rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
         >
           Download CSV
         </a>
         <a
-          href="/api/log.csv"
+          href={`/api/competitions/${compId}/log.csv`}
           className="print:hidden rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
         >
           Operator log CSV
         </a>
         <a
-          href="/api/wcif.json"
+          href={`/api/competitions/${compId}/wcif.json`}
           className="print:hidden rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
           title="the raw WCIF this competition was last loaded from, for debugging"
         >
           Download WCIF
         </a>
         <Link
-          href="/admin"
+          href={`/${compId}/admin`}
           className="print:hidden text-sm text-blue-600 dark:text-blue-400"
         >
           Console
@@ -208,6 +208,7 @@ export function ReportView() {
                     </tr>
                   </thead>
                   <ActivityRows
+                    compId={compId}
                     activities={byRoom.get(rm.room) ?? []}
                     canEdit={canEdit}
                     onSaved={load}
@@ -255,10 +256,12 @@ export function ReportView() {
 }
 
 function ActivityRows({
+  compId,
   activities,
   canEdit,
   onSaved,
 }: {
+  compId: string;
   activities: ReportActivity[];
   canEdit: boolean;
   onSaved: () => Promise<void> | void;
@@ -281,6 +284,7 @@ function ActivityRows({
     setRowErr("");
     try {
       await adjustTimes(
+        compId,
         a.activity_id,
         start ? fromDatetimeLocal(start) : null,
         a.status === "done" && end ? fromDatetimeLocal(end) : null,

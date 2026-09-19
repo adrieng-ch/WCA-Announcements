@@ -12,25 +12,67 @@ now" per room/stage on a public web app, and lets an organizer manually
 advance that state — the schedule is a plan, not ground truth, since comps
 run early/late constantly. The organizer's click is authoritative; nothing
 auto-advances on clock time. At the end it produces a planned-vs-actual
-report.
+report. **Multi-competition**: several competitions can be loaded and run
+live at once, and every one ever loaded stays in the database as history —
+see "Multi-competition support" below. This replaced an earlier v1 that only
+ever held one globally-loaded competition; that design is gone.
 
 ## Stack & layout
 
-- `api/` — Go service: **chi** router, **sqlc** + **pgx/v5** over Postgres,
-  SSE for live updates, WCA OAuth. This is the only place domain logic lives.
-- `web/` — **Next.js 15 App Router** + Tailwind. Every browser request goes
-  through `web/app/api/**` route handlers that **proxy** to the Go API and
-  relay cookies, so the session cookie lives on the web origin and the Go
+- `backend/` — Go service: **chi** router, **sqlc** + **pgx/v5** over
+  Postgres, SSE for live updates, WCA OAuth. This is the only place domain
+  logic lives.
+- `frontend/` — **Next.js App Router** + Tailwind. Every browser request goes
+  through `frontend/app/api/**` route handlers that **proxy** to the Go API
+  and relay cookies, so the session cookie lives on the web origin and the Go
   service can stay private.
 - `compose.yaml` — `docker compose up -d db` for just Postgres (dev), or
   `docker compose --profile full up --build` (`make up`) for db + api + web
-  all containerised (`api/Dockerfile` distroless-static, `web/Dockerfile`
-  Next standalone; root `.env` feeds WCA secrets in). `Makefile` — `make db
-  api web` / `make test` / `make up down logs`.
+  all containerised (`backend/Dockerfile` distroless-static,
+  `frontend/Dockerfile` Next standalone; root `.env` feeds WCA secrets in).
+  `Makefile` — `make db api web` / `make test` / `make up down logs`.
 
-The Go module path is `wcaannounce`. Run tests with `cd api && go test ./...`
-(the engine + wcif packages are covered against an in-memory fake store — no
-DB needed). `web`: `pnpm typecheck` / `pnpm build`.
+The Go module path is `wcaannounce`. Run tests with `cd backend && go test
+./...` (the engine + wcif packages are covered against an in-memory fake
+store — no DB needed). `frontend`: `bun run typecheck` / `bun run build`.
+
+## Multi-competition support
+
+The tenant key is the WCA competition id string (e.g. `SwissNationals2026`,
+`wcif.Ingested.CompetitionID`) — every table (`rooms`, `activities`,
+`sync_groups`, `sync_group_rooms`, `announcements`, `assignments`,
+`day_marks`) carries a `competition_id` column and its primary key is
+`(competition_id, id)`, since WCIF room/activity ids are only unique
+*within* one competition's export, not globally. A `competitions` table
+(migration `0006_competitions.sql`) is the anchor every other table
+references, and replaced the old generic `meta` key-value table — its
+columns (`timezone`, `wcif_path`, `schedule_errors`, `authorized_user_ids`)
+are what `meta[...]` used to hold.
+
+Consequently almost every `store.Store` method and every `engine` function
+takes a `competitionID string` as its first real argument (after `ctx`) —
+this is not optional plumbing, it's what keeps two competitions loaded at
+once from corrupting each other when their WCIF ids collide (which they
+will: WCIF ids are small integers scoped per export). `store.Reset` is gone;
+`ResetCompetition(ctx, competitionID)` deletes only that one competition's
+rows (cascades via FK), never a global `TRUNCATE`.
+
+**History is just data that stays.** There's no "archived" or "locked"
+state — a finished competition's rows simply stay in `competitions` /
+`rooms` / `activities` forever, still readable and still correctable
+(Advance/Revert/AdjustTimes) by its delegates, exactly like a live one.
+`GET /api/competitions/local` lists every competition ever loaded (id, name,
+room count, `active` = has any pending/current in-schedule round activity).
+
+The SSE hub is now a `hubSet` (`internal/httpx/sse.go`) keyed by competition
+id, created lazily — each competition's subscribers are independent.
+
+Frontend routing is path-based: `/[compId]/...` (console, `/display/
+[roomId]`, `/admin`, `/report`), so TVs and consoles in different halls can
+each pin a URL to their own competition. `/` is the competition picker/home
+(`components/SetupPanel.tsx`) — lists local competitions and searches WCA to
+load a new one. There is no more top-level `/setup`, `/admin`, `/display`,
+or `/report` route.
 
 ## Data source
 
@@ -45,7 +87,10 @@ No auth. Schedule shape: `schedule.venues[].rooms[].activities[]`, each with
 
 **`activityCode` is not a unique key.** The same code can appear in multiple
 rooms at the same time (a round split across stages). The WCIF `id` is the
-real key; the schema uses WCIF ids directly for `rooms.id` / `activities.id`.
+real key within one competition; the schema uses WCIF ids directly for
+`rooms.id` / `activities.id`, scoped by `competition_id` (see
+"Multi-competition support") since those ids are not unique *across*
+competitions.
 
 ### Groups
 
@@ -93,7 +138,8 @@ that room's groups, instance start = first group's start), then clusters
 those across rooms by `(round_code, start_time)` — **start only**, since
 stages may finish at different times but must start together. Any
 `round_code` that appears with different start times across rooms comes back
-in the `[]Mismatch` slice (stored as `meta.schedule_errors`).
+in the `[]Mismatch` slice (stored as that competition's
+`competitions.schedule_errors`).
 
 This caught a real issue in SwissNationals2026: `666-r1` starts 11:10 on Red
 Stage, 11:35 on Blue Stage. **Treat a non-empty schedule-errors list as a
@@ -103,96 +149,127 @@ live. Because the two starts differ, that round never links into one sync
 group, so the runtime `SiblingStatus` hint won't fire for it either — the
 ingestion report is the only place it surfaces.
 
-## Go packages (`api/internal`)
+## Go packages (`backend/internal`)
 
-- `wcif` — ingestion. `Load` → per-room `ScheduledActivity` lists;
+- `wcif` — ingestion. `Load` → per-room `ScheduledActivity` lists (plus
+  `Ingested.Name`, the WCIF's human-readable competition name);
   `ParseActivityCode`; `RoundInstances`; `BuildSyncGroups` → `[]SyncGroup` +
   `[]Mismatch`. Pure, fully tested.
 - `store` — the `Store` interface the engine depends on, plus plain domain
-  types. Keeps the engine testable with an in-memory fake.
-- `engine` — the state machine + read model + report. `Seed` (wipe + reload
-  from a WCIF). `Advance` / `Finish` / `Revert`:
-  - `Advance(roomID)` — pointer to next pending; marks the previous current
-    done with `actual_end`, the new one current with `actual_start`.
-  - `Finish(roomID)` — current → done with a real `actual_end`, pointer
-    cleared. This is what makes the end-of-comp report read as complete;
-    without it a stage's last item stays `current` forever.
-  - `Revert(roomID)` — undoes whichever came last: an `Advance` (advanced
-    item → pending, previous restored to current keeping its `actual_start`)
-    or a `Finish` (finished item → current, `actual_end` cleared).
-  - `AdjustTimes(id, start, end)` — manual correction of a running/finished
-    activity's `actual_start`/`actual_end` (`mutate.go`).
-  - `Reconcile(ing)` — merges a fresh WCIF of the *same* competition,
-    preserving actual-time state; `in_schedule=false` marks a done/current
-    activity that left the schedule but stays for the report (`mutate.go`).
-  - `SiblingStatusOf`, `RoomViewOf`, `FullStateOf` — read model. Group
-    activities carry `group_label` ("Group 2 of 4") + `round_name`; per-room
-    `Counts` only count `in_schedule` activities.
-  - `ScheduleReport` / `ReportCSV` / `LogCSV` — planned-vs-actual export:
-    per-activity start/end/duration deltas (positive = late) with a
-    `day_number` (1-based competition day), per-room and overall summaries,
-    and the advance/finish/revert/adjust operator log.
+  types (including `Competition` / `CompetitionSummary`). Every method takes
+  `competitionID string` as its first real argument. Keeps the engine
+  testable with an in-memory fake (`internal/engine/fakestore_test.go`,
+  keyed by `(competitionID, id)` just like Postgres).
+- `engine` — the state machine + read model + report, every function scoped
+  by `competitionID`. `Seed(ctx, s, ing, wcifPath)` — resets and reloads
+  *only* `ing.CompetitionID`'s own rows (`ResetCompetition`), never anyone
+  else's. `Advance` / `Finish` / `Revert`:
+  - `Advance(compID, roomID)` — pointer to next pending; marks the previous
+    current done with `actual_end`, the new one current with `actual_start`.
+  - `Finish(compID, roomID)` — current → done with a real `actual_end`,
+    pointer cleared. This is what makes the end-of-comp report read as
+    complete; without it a stage's last item stays `current` forever.
+  - `Revert(compID, roomID)` — undoes whichever came last: an `Advance`
+    (advanced item → pending, previous restored to current keeping its
+    `actual_start`) or a `Finish` (finished item → current, `actual_end`
+    cleared).
+  - `AdjustTimes(compID, id, start, end)` — manual correction of a
+    running/finished activity's `actual_start`/`actual_end` (`mutate.go`).
+  - `Reconcile(compID, ing)` — merges a fresh WCIF of the *same*
+    competition, preserving actual-time state; `in_schedule=false` marks a
+    done/current activity that left the schedule but stays for the report
+    (`mutate.go`). Errors `ErrDifferentCompetition` if `ing.CompetitionID !=
+    compID`, `ErrCompetitionNotLoaded` if `compID` was never seeded.
+  - `SiblingStatusOf`, `RoomViewOf`, `FullStateOf` — read model, all
+    `(ctx, s, compID, ...)`. Group activities carry `group_label` ("Group 2
+    of 4") + `round_name`; per-room `Counts` only count `in_schedule`
+    activities.
+  - `ScheduleReport` / `ReportCSV` / `LogCSV` — planned-vs-actual export for
+    one competition: per-activity start/end/duration deltas (positive =
+    late) with a `day_number` (1-based competition day), per-room and
+    overall summaries, and the advance/finish/revert/adjust operator log.
 - `pg` — `store.Store` implemented over sqlc (`internal/pg/db`) + pgxpool;
   owns `WithTx` and the embedded migrations (`internal/pg/migrations`). The
   checked-in `internal/pg/db/*.go` is hand-maintained to match
-  `sqlc generate` output — regenerate with `make sqlc` (config `api/sqlc.yaml`,
-  queries `api/internal/pg/query/queries.sql`).
+  `sqlc generate` output — regenerate with `sqlc generate` from `backend/`
+  (config `backend/sqlc.yaml`, queries `backend/internal/pg/query/
+  queries.sql`). sqlc infers the schema by parsing every migration file
+  directly (not a schema dump) — **DDL that must be visible to it (new
+  columns, types) has to be a plain top-level statement, never inside a
+  dynamic `EXECUTE`/`DO $$` block**, which sqlc's parser skips entirely; see
+  `0006_competitions.sql`'s comments for where that bit and how it was fixed.
 - `wca` — OAuth 2.0 (`AuthorizeURL`, `ExchangeCode`) + `Me`,
   `ManagedCompetitions` (needs `manage_competitions` scope),
   `SearchCompetitions` (public), `FetchPublicWCIF`. The schedule is ALWAYS
   the unauthenticated `/wcif/public`; the token only identifies the organizer.
-- `httpx` — chi routes, the SSE hub (broadcasts fresh `FullState` on every
-  advance/finish/revert and competition swap), in-memory sessions + OAuth
-  state.
+- `httpx` — chi routes under `/api/competitions/{compID}/...`, a `hubSet`
+  (one SSE `hub` per competition, created lazily, `sse.go`) broadcasting
+  fresh `FullState` on every advance/finish/revert/setup/reconcile for that
+  one competition, in-memory sessions + OAuth state.
 - `seed` — parse a WCIF and (re)seed the store; cache the raw JSON under
   `wcif_cache/<id>.json`.
 - `config` — env config (see below).
 
 ## API surface
 
-`GET /api/state` · `GET /api/state/{roomID}` · `GET /api/events` (SSE) ·
-`POST /api/rooms/{roomID}/{advance|finish|revert}` ·
-`PATCH /api/activities/{id}/times` · `GET /api/session` ·
-`GET /api/competitions?q=` · `POST /api/setup {competition_id}` [`?force=true`] ·
-`POST /api/reconcile` · `GET /api/report` · `GET /api/report.csv` ·
-`GET /api/log.csv` · `GET /login` → WCA · `GET /oauth/callback` · `GET /logout`.
+Global (not competition-scoped): `GET /api/session` (login identity only) ·
+`GET /api/competitions?q=` (remote WCA search / delegate list) ·
+`GET /api/competitions/local` (every competition ever loaded on this
+server — history + active, public) · `GET /login` → WCA ·
+`GET /oauth/callback` · `GET /logout`.
 
-**`PATCH /api/activities/{id}/times`** `{actual_start, actual_end}` — correct
+Everything else lives under `/api/competitions/{compID}/...`:
+`GET .../session` (identity + `is_operator` for *this* competition) ·
+`GET .../state` · `GET .../state/{roomID}` · `GET .../events` (SSE, one hub
+per competition) · `POST .../rooms/{roomID}/{advance|finish|revert|
+timer_start|timer_clear|day_end|day_start}` ·
+`PATCH .../activities/{id}/times` · `PATCH .../rooms/{roomID}/day-mark` ·
+`POST .../setup` [`?force=true`] · `POST .../reconcile` · `GET .../report` ·
+`GET .../report.csv` · `GET .../log.csv` · `GET .../wcif.json`.
+
+**`PATCH .../activities/{id}/times`** `{actual_start, actual_end}` — correct
 the recorded times when Advance/Finish was clicked late. Only a `current`
 (start only) or `done` (start + end) activity; logs an `adjust` announcement.
 404 unknown id, 409 otherwise.
 
-**`POST /api/reconcile`** — re-pull the *loaded* competition's public WCIF
-and merge a delegate's mid-competition schedule edits (reordered rounds,
+**`POST .../reconcile`** — re-pull *that* competition's public WCIF and
+merge a delegate's mid-competition schedule edits (reordered rounds,
 added/removed groups or rounds) **without wiping actual-time state**
 (`engine.Reconcile`): existing activities (matched by WCIF id) get their
 schedule fields updated; new ones are inserted `pending`; removed `pending`
 ones are deleted; removed `done`/`current` ones get `in_schedule=false` and
-stay for the report. Sync groups + `meta` are rebuilt, room pointers
-re-derived. Different `competition_id` → 409 (use `/api/setup`). This is the
-safe alternative to `/api/setup` during a live comp.
+stay for the report. Sync groups + the `competitions` row are rebuilt, room
+pointers re-derived. A WCIF for a different `competition_id` than the URL →
+409 (use `/setup` instead — that loads/replaces a *different* `compID`'s own
+data and never touches this one's). This is the safe alternative to
+`/setup` during a live comp.
 
-**Mutations** (`POST /api/rooms/*`, `PATCH .../times`, `/api/setup`,
-`/api/reconcile`) return **409** when: nothing to advance/finish/revert; the
+**Mutations** (`POST .../rooms/*`, `PATCH .../times`, `.../setup`,
+`.../reconcile`) return **409** when: nothing to advance/finish/revert; the
 request's `expected_current_id` no longer matches (optimistic concurrency —
 another device moved the stage first; the web client sends the current
-activity id, 0 for none); or `/api/setup` without `?force=true` while a
-competition is underway (any activity not `pending`) — the swap TRUNCATEs
-everything, `/api/reconcile` does not.
+activity id, 0 for none); or `.../setup` without `?force=true` while that
+competition is underway (any activity not `pending`) — the swap deletes and
+reloads *that one competition's* rows (cascaded via FK from `competitions`),
+never another competition's; `.../reconcile` doesn't even do that much.
 
 **Authorization** (only when WCA login is configured — dev/LAN mode is
 open): **401** with no session; **403** unless the user is a
 **(trainee-)delegate** of the relevant competition. "Delegate" = a
 `persons[].role` of `delegate`/`trainee-delegate` in the WCIF —
 **organizers are deliberately excluded**. `wcif.Load` extracts those user
-ids into `Ingested.OperatorWCAUserIDs` → `meta.authorized_user_ids`;
-`httpx.isOperator` checks the session's `user.id` against it. `/api/rooms/*`
-checks the *loaded* competition; `/api/setup` checks the competition being
-loaded (so you can only load comps you delegate). A WCIF that carries no
+ids into `Ingested.OperatorWCAUserIDs` → that competition's
+`competitions.authorized_user_ids`; `httpx.isOperator(ctx, sess, compID)`
+checks the session's `user.id` against it. `.../rooms/*` checks the `compID`
+in the URL; `.../setup` checks the competition being loaded (so you can only
+load comps you delegate — loading a *new* competition never requires being
+a delegate of whatever else happens to be loaded). A WCIF that carries no
 delegate roles is treated permissively (any signed-in user) — use
-`ALLOWED_WCA_IDS` to lock it down. `/api/competitions` is delegate-scoped
-too: it returns only comps where the caller is a (trainee-)delegate
-(`wca.MyDelegatedCompetitions`), `?q=` just filters that set.
+`ALLOWED_WCA_IDS` to lock it down. `GET /api/competitions` (no compID, the
+remote search) is delegate-scoped too: it returns only comps where the
+caller is a (trainee-)delegate (`wca.MyDelegatedCompetitions`), `?q=` just
+filters that set. `GET /api/competitions/local` (the local history/active
+listing) is public, like every other read.
 
 ## Config (env, read by the Go API)
 
@@ -210,19 +287,22 @@ too: it returns only comps where the caller is a (trainee-)delegate
 - `ALLOWED_WCA_IDS` — comma-separated operators always authorized regardless
   of the competition's delegate list. A numeric entry matches the WCA user
   id, an alphanumeric one the WCA id (`2017GUNT01`).
-- `BOOTSTRAP_WCIF` — optional WCIF file to seed a fresh DB from. Otherwise
-  the API starts empty and waits for `/setup` (or re-seeds from the last
-  cached WCIF recorded in `meta.wcif_path`).
+- `BOOTSTRAP_WCIF` — optional WCIF file to seed a genuinely empty DB from (no
+  competition ever loaded), a true first-run convenience only — Postgres
+  already persists every competition across restarts, so this is not a
+  "reseed on every boot" like the old single-tenant design. Otherwise the
+  API starts empty and waits for someone to load a competition from the web
+  app.
 - `LOG_LEVEL` (`info`) / `LOG_FORMAT` (`text` | `json`) — `log/slog`. Every
   request logs one `http` line (SSE + health excluded); mutations also log a
   semantic line (`stage action`, `time adjusted`, `competition loaded`,
   `schedule reconciled`, `wca login`) with an `actor`.
 - Web: `API_URL` (server-side only).
 
-When WCA login is configured, `POST /api/rooms/*` and `/api/setup` require a
+When WCA login is configured, `POST .../rooms/*` and `.../setup` require a
 session; otherwise (dev/LAN mode) they're open. Reads are always open — put
-an auth proxy in front of `/admin` if that matters. `cmd/server` imports
-`time/tzdata` so venue-local times work without system tzdata.
+an auth proxy in front of `/{compId}/admin` if that matters. `cmd/server`
+imports `time/tzdata` so venue-local times work without system tzdata.
 
 ## Assignments (who is on each group)
 
@@ -244,6 +324,9 @@ does not surface assignments.
 
 ## Not yet designed
 
+- No delete/archive endpoint for a competition: history is kept forever by
+  design (see "Multi-competition support"); deleting one's data would be a
+  cheap addition if ever needed, just not built.
 - Multi-venue: `wcif.Load` still takes `venues[0]` only.
 - SSE reconnect just refetches full state after a 2s delay — no backoff cap
   or missed-event replay. Fine for a comp-hall LAN.

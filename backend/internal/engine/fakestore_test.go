@@ -9,93 +9,192 @@ import (
 )
 
 // fakeStore is an in-memory store.Store for engine tests. WithTx is a no-op
-// wrapper (tests are single-goroutine); everything else mutates maps directly.
+// wrapper (tests are single-goroutine); everything else mutates maps
+// directly. Every entity is keyed by (competitionID, id) -- just like the
+// real Postgres schema -- so tests can prove two competitions with
+// colliding WCIF ids stay isolated.
 type fakeStore struct {
-	rooms     map[int64]*store.Room
-	acts      map[int64]*store.Activity
-	inSched   map[int64]bool // activity id -> in_schedule (default true when absent)
-	syncG     map[int64]store.SyncGroup
-	syncGRoom map[int64][]int64 // sgID -> roomIDs
-	asgs      []store.Assignment
-	annFull   []ann
-	dayMarks  []store.DayMark
-	meta      map[string]string
+	competitions map[string]*store.Competition
+	rooms        map[key]*store.Room
+	acts         map[key]*store.Activity
+	inSched      map[key]bool // (comp,activity id) -> in_schedule (default true when absent)
+	syncG        map[key]store.SyncGroup
+	syncGRoom    map[key][]int64 // (comp,sgID) -> roomIDs
+	asgs         []asg
+	annFull      []ann
+	dayMarks     []markEntry
+}
+
+type key struct {
+	comp string
+	id   int64
+}
+
+type asg struct {
+	comp string
+	store.Assignment
 }
 
 type ann struct {
+	comp               string
 	roomID, activityID int64
 	action             string
 	at                 time.Time
 }
 
+type markEntry struct {
+	comp string
+	store.DayMark
+}
+
 func newFakeStore() *fakeStore {
 	return &fakeStore{
-		rooms: map[int64]*store.Room{}, acts: map[int64]*store.Activity{},
-		inSched: map[int64]bool{},
-		syncG:   map[int64]store.SyncGroup{}, syncGRoom: map[int64][]int64{},
-		meta: map[string]string{},
+		competitions: map[string]*store.Competition{},
+		rooms:        map[key]*store.Room{}, acts: map[key]*store.Activity{},
+		inSched: map[key]bool{},
+		syncG:   map[key]store.SyncGroup{}, syncGRoom: map[key][]int64{},
 	}
 }
 
-func (f *fakeStore) inScheduleOf(id int64) bool {
-	v, ok := f.inSched[id]
+func (f *fakeStore) inScheduleOf(comp string, id int64) bool {
+	v, ok := f.inSched[key{comp, id}]
 	return !ok || v
 }
 
 func (f *fakeStore) WithTx(ctx context.Context, fn func(store.Store) error) error { return fn(f) }
 
-func (f *fakeStore) Reset(ctx context.Context) error {
-	*f = *newFakeStore()
-	return nil
-}
+// ---- competitions ----
 
-func (f *fakeStore) InsertRoom(ctx context.Context, r store.Room) error {
-	rr := r
-	f.rooms[r.ID] = &rr
-	return nil
-}
-
-func (f *fakeStore) InsertActivity(ctx context.Context, a store.Activity) error {
-	aa := a
-	f.acts[a.ID] = &aa
-	return nil
-}
-
-func (f *fakeStore) InsertSyncGroup(ctx context.Context, g store.SyncGroup) error {
-	f.syncG[g.ID] = g
-	return nil
-}
-
-func (f *fakeStore) InsertSyncGroupRoom(ctx context.Context, sgID, roomID int64) error {
-	f.syncGRoom[sgID] = append(f.syncGRoom[sgID], roomID)
-	return nil
-}
-
-func (f *fakeStore) SetMeta(ctx context.Context, k, v string) error { f.meta[k] = v; return nil }
-
-func (f *fakeStore) Meta(ctx context.Context) (map[string]string, error) {
-	out := map[string]string{}
-	for k, v := range f.meta {
-		out[k] = v
+func (f *fakeStore) UpsertCompetition(ctx context.Context, c store.Competition) error {
+	cc := c
+	if existing, ok := f.competitions[c.ID]; ok {
+		cc.CreatedAt = existing.CreatedAt
+	} else {
+		cc.CreatedAt = time.Now()
 	}
+	cc.UpdatedAt = time.Now()
+	f.competitions[c.ID] = &cc
+	return nil
+}
+
+func (f *fakeStore) GetCompetition(ctx context.Context, compID string) (*store.Competition, error) {
+	c, ok := f.competitions[compID]
+	if !ok {
+		return nil, nil
+	}
+	cc := *c
+	return &cc, nil
+}
+
+func (f *fakeStore) ListCompetitions(ctx context.Context) ([]store.CompetitionSummary, error) {
+	var out []store.CompetitionSummary
+	for id, c := range f.competitions {
+		var rooms, open int
+		for k := range f.rooms {
+			if k.comp == id {
+				rooms++
+			}
+		}
+		for k, a := range f.acts {
+			if k.comp != id || !a.IsRound || !f.inScheduleOf(id, a.ID) {
+				continue
+			}
+			if a.Status == "pending" || a.Status == "current" {
+				open++
+			}
+		}
+		out = append(out, store.CompetitionSummary{
+			ID: c.ID, Name: c.Name, Timezone: c.Timezone, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+			RoomCount: rooms, OpenCount: open,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out, nil
 }
 
-func (f *fakeStore) ListRooms(ctx context.Context) ([]store.Room, error) {
-	ids := make([]int64, 0, len(f.rooms))
-	for id := range f.rooms {
-		ids = append(ids, id)
+func (f *fakeStore) ResetCompetition(ctx context.Context, compID string) error {
+	delete(f.competitions, compID)
+	for k := range f.rooms {
+		if k.comp == compID {
+			delete(f.rooms, k)
+		}
+	}
+	for k := range f.acts {
+		if k.comp == compID {
+			delete(f.acts, k)
+			delete(f.inSched, k)
+		}
+	}
+	for k := range f.syncG {
+		if k.comp == compID {
+			delete(f.syncG, k)
+			delete(f.syncGRoom, k)
+		}
+	}
+	kept := f.asgs[:0]
+	for _, a := range f.asgs {
+		if a.comp != compID {
+			kept = append(kept, a)
+		}
+	}
+	f.asgs = kept
+	keptAnn := f.annFull[:0]
+	for _, a := range f.annFull {
+		if a.comp != compID {
+			keptAnn = append(keptAnn, a)
+		}
+	}
+	f.annFull = keptAnn
+	keptMarks := f.dayMarks[:0]
+	for _, m := range f.dayMarks {
+		if m.comp != compID {
+			keptMarks = append(keptMarks, m)
+		}
+	}
+	f.dayMarks = keptMarks
+	return nil
+}
+
+func (f *fakeStore) InsertRoom(ctx context.Context, compID string, r store.Room) error {
+	rr := r
+	f.rooms[key{compID, r.ID}] = &rr
+	return nil
+}
+
+func (f *fakeStore) InsertActivity(ctx context.Context, compID string, a store.Activity) error {
+	aa := a
+	f.acts[key{compID, a.ID}] = &aa
+	return nil
+}
+
+func (f *fakeStore) InsertSyncGroup(ctx context.Context, compID string, g store.SyncGroup) error {
+	f.syncG[key{compID, g.ID}] = g
+	return nil
+}
+
+func (f *fakeStore) InsertSyncGroupRoom(ctx context.Context, compID string, sgID, roomID int64) error {
+	k := key{compID, sgID}
+	f.syncGRoom[k] = append(f.syncGRoom[k], roomID)
+	return nil
+}
+
+func (f *fakeStore) ListRooms(ctx context.Context, compID string) ([]store.Room, error) {
+	var ids []int64
+	for k := range f.rooms {
+		if k.comp == compID {
+			ids = append(ids, k.id)
+		}
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	out := make([]store.Room, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, *f.rooms[id])
+		out = append(out, *f.rooms[key{compID, id}])
 	}
 	return out, nil
 }
 
-func (f *fakeStore) GetRoom(ctx context.Context, id int64) (*store.Room, error) {
-	r, ok := f.rooms[id]
+func (f *fakeStore) GetRoom(ctx context.Context, compID string, id int64) (*store.Room, error) {
+	r, ok := f.rooms[key{compID, id}]
 	if !ok {
 		return nil, nil
 	}
@@ -103,8 +202,8 @@ func (f *fakeStore) GetRoom(ctx context.Context, id int64) (*store.Room, error) 
 	return &rr, nil
 }
 
-func (f *fakeStore) ActivityByID(ctx context.Context, id int64) (*store.Activity, error) {
-	a, ok := f.acts[id]
+func (f *fakeStore) ActivityByID(ctx context.Context, compID string, id int64) (*store.Activity, error) {
+	a, ok := f.acts[key{compID, id}]
 	if !ok {
 		return nil, nil
 	}
@@ -112,10 +211,10 @@ func (f *fakeStore) ActivityByID(ctx context.Context, id int64) (*store.Activity
 	return &aa, nil
 }
 
-func (f *fakeStore) roomActs(roomID int64) []*store.Activity {
+func (f *fakeStore) roomActs(compID string, roomID int64) []*store.Activity {
 	var out []*store.Activity
-	for _, a := range f.acts {
-		if a.RoomID == roomID {
+	for k, a := range f.acts {
+		if k.comp == compID && a.RoomID == roomID {
 			out = append(out, a)
 		}
 	}
@@ -128,8 +227,8 @@ func (f *fakeStore) roomActs(roomID int64) []*store.Activity {
 	return out
 }
 
-func (f *fakeStore) CurrentActivity(ctx context.Context, roomID int64) (*store.Activity, error) {
-	for _, a := range f.roomActs(roomID) {
+func (f *fakeStore) CurrentActivity(ctx context.Context, compID string, roomID int64) (*store.Activity, error) {
+	for _, a := range f.roomActs(compID, roomID) {
 		if a.Status == "current" {
 			aa := *a
 			return &aa, nil
@@ -138,8 +237,8 @@ func (f *fakeStore) CurrentActivity(ctx context.Context, roomID int64) (*store.A
 	return nil, nil
 }
 
-func (f *fakeStore) NextPending(ctx context.Context, roomID int64) (*store.Activity, error) {
-	for _, a := range f.roomActs(roomID) {
+func (f *fakeStore) NextPending(ctx context.Context, compID string, roomID int64) (*store.Activity, error) {
+	for _, a := range f.roomActs(compID, roomID) {
 		if a.Status == "pending" && a.IsRound {
 			aa := *a
 			return &aa, nil
@@ -148,9 +247,9 @@ func (f *fakeStore) NextPending(ctx context.Context, roomID int64) (*store.Activ
 	return nil, nil
 }
 
-func (f *fakeStore) NextUp(ctx context.Context, roomID int64, limit int) ([]store.Activity, error) {
+func (f *fakeStore) NextUp(ctx context.Context, compID string, roomID int64, limit int) ([]store.Activity, error) {
 	var out []store.Activity
-	for _, a := range f.roomActs(roomID) {
+	for _, a := range f.roomActs(compID, roomID) {
 		if a.Status == "pending" && a.IsRound {
 			out = append(out, *a)
 			if len(out) == limit {
@@ -161,8 +260,8 @@ func (f *fakeStore) NextUp(ctx context.Context, roomID int64, limit int) ([]stor
 	return out, nil
 }
 
-func (f *fakeStore) LatestDone(ctx context.Context, roomID int64) (*store.Activity, error) {
-	acts := f.roomActs(roomID)
+func (f *fakeStore) LatestDone(ctx context.Context, compID string, roomID int64) (*store.Activity, error) {
+	acts := f.roomActs(compID, roomID)
 	for i := len(acts) - 1; i >= 0; i-- {
 		if acts[i].Status == "done" {
 			aa := *acts[i]
@@ -172,10 +271,10 @@ func (f *fakeStore) LatestDone(ctx context.Context, roomID int64) (*store.Activi
 	return nil, nil
 }
 
-func (f *fakeStore) Counts(ctx context.Context, roomID int64) (int, int, error) {
+func (f *fakeStore) Counts(ctx context.Context, compID string, roomID int64) (int, int, error) {
 	var done, pending int
-	for _, a := range f.roomActs(roomID) {
-		if !f.inScheduleOf(a.ID) || !a.IsRound {
+	for _, a := range f.roomActs(compID, roomID) {
+		if !f.inScheduleOf(compID, a.ID) || !a.IsRound {
 			continue
 		}
 		switch a.Status {
@@ -188,9 +287,9 @@ func (f *fakeStore) Counts(ctx context.Context, roomID int64) (int, int, error) 
 	return done, pending, nil
 }
 
-func (f *fakeStore) NextOtherActivity(ctx context.Context, roomID int64, after time.Time) (*store.Activity, error) {
-	for _, a := range f.roomActs(roomID) {
-		if !a.IsRound && f.inScheduleOf(a.ID) && !a.ScheduledStart.Before(after) {
+func (f *fakeStore) NextOtherActivity(ctx context.Context, compID string, roomID int64, after time.Time) (*store.Activity, error) {
+	for _, a := range f.roomActs(compID, roomID) {
+		if !a.IsRound && f.inScheduleOf(compID, a.ID) && !a.ScheduledStart.Before(after) {
 			aa := *a
 			return &aa, nil
 		}
@@ -198,19 +297,19 @@ func (f *fakeStore) NextOtherActivity(ctx context.Context, roomID int64, after t
 	return nil, nil
 }
 
-func (f *fakeStore) OverlappingOtherActivities(ctx context.Context, roomID int64, start, end time.Time) ([]store.Activity, error) {
+func (f *fakeStore) OverlappingOtherActivities(ctx context.Context, compID string, roomID int64, start, end time.Time) ([]store.Activity, error) {
 	var out []store.Activity
-	for _, a := range f.roomActs(roomID) {
-		if !a.IsRound && f.inScheduleOf(a.ID) && a.ScheduledStart.Before(end) && a.ScheduledEnd.After(start) {
+	for _, a := range f.roomActs(compID, roomID) {
+		if !a.IsRound && f.inScheduleOf(compID, a.ID) && a.ScheduledStart.Before(end) && a.ScheduledEnd.After(start) {
 			out = append(out, *a)
 		}
 	}
 	return out, nil
 }
 
-func (f *fakeStore) GroupActivityIDs(ctx context.Context, roomID int64, roundCode string) ([]int64, error) {
+func (f *fakeStore) GroupActivityIDs(ctx context.Context, compID string, roomID int64, roundCode string) ([]int64, error) {
 	var out []int64
-	for _, a := range f.roomActs(roomID) {
+	for _, a := range f.roomActs(compID, roomID) {
 		if a.RoundCode != nil && *a.RoundCode == roundCode && a.GroupNumber != nil {
 			out = append(out, a.ID)
 		}
@@ -218,27 +317,27 @@ func (f *fakeStore) GroupActivityIDs(ctx context.Context, roomID int64, roundCod
 	return out, nil
 }
 
-func (f *fakeStore) SyncGroupID(ctx context.Context, roomID int64, roundCode string) (int64, bool, error) {
-	for id, g := range f.syncG {
-		if g.RoundCode != roundCode {
+func (f *fakeStore) SyncGroupID(ctx context.Context, compID string, roomID int64, roundCode string) (int64, bool, error) {
+	for k, g := range f.syncG {
+		if k.comp != compID || g.RoundCode != roundCode {
 			continue
 		}
-		for _, rid := range f.syncGRoom[id] {
+		for _, rid := range f.syncGRoom[k] {
 			if rid == roomID {
-				return id, true, nil
+				return k.id, true, nil
 			}
 		}
 	}
 	return 0, false, nil
 }
 
-func (f *fakeStore) OtherRoomsInSyncGroup(ctx context.Context, sgID, exclude int64) ([]store.Room, error) {
+func (f *fakeStore) OtherRoomsInSyncGroup(ctx context.Context, compID string, sgID, exclude int64) ([]store.Room, error) {
 	var out []store.Room
-	for _, rid := range f.syncGRoom[sgID] {
+	for _, rid := range f.syncGRoom[key{compID, sgID}] {
 		if rid == exclude {
 			continue
 		}
-		if r, ok := f.rooms[rid]; ok {
+		if r, ok := f.rooms[key{compID, rid}]; ok {
 			out = append(out, *r)
 		}
 	}
@@ -246,20 +345,23 @@ func (f *fakeStore) OtherRoomsInSyncGroup(ctx context.Context, sgID, exclude int
 	return out, nil
 }
 
-func (f *fakeStore) LastAnnouncement(ctx context.Context, roomID int64) (*store.LastAction, error) {
+func (f *fakeStore) LastAnnouncement(ctx context.Context, compID string, roomID int64) (*store.LastAction, error) {
 	for i := len(f.annFull) - 1; i >= 0; i-- {
-		if f.annFull[i].roomID == roomID {
+		if f.annFull[i].comp == compID && f.annFull[i].roomID == roomID {
 			return &store.LastAction{Action: f.annFull[i].action, ActivityID: f.annFull[i].activityID}, nil
 		}
 	}
 	return nil, nil
 }
 
-func (f *fakeStore) AllActivities(ctx context.Context) ([]store.Activity, error) {
+func (f *fakeStore) AllActivities(ctx context.Context, compID string) ([]store.Activity, error) {
 	var out []store.Activity
-	for _, a := range f.acts {
+	for k, a := range f.acts {
+		if k.comp != compID {
+			continue
+		}
 		aa := *a
-		aa.RoomName = f.rooms[a.RoomID].Name
+		aa.RoomName = f.rooms[key{compID, a.RoomID}].Name
 		out = append(out, aa)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -274,72 +376,75 @@ func (f *fakeStore) AllActivities(ctx context.Context) ([]store.Activity, error)
 	return out, nil
 }
 
-func (f *fakeStore) OperatorLog(ctx context.Context) ([]store.LogEntry, error) {
-	out := make([]store.LogEntry, 0, len(f.annFull))
+func (f *fakeStore) OperatorLog(ctx context.Context, compID string) ([]store.LogEntry, error) {
+	var out []store.LogEntry
 	for _, e := range f.annFull {
-		a := f.acts[e.activityID]
+		if e.comp != compID {
+			continue
+		}
+		a := f.acts[key{compID, e.activityID}]
 		out = append(out, store.LogEntry{
-			RoomName: f.rooms[e.roomID].Name, ActivityCode: a.ActivityCode,
+			RoomName: f.rooms[key{compID, e.roomID}].Name, ActivityCode: a.ActivityCode,
 			ActivityName: a.Name, Action: e.action, OccurredAt: e.at,
 		})
 	}
 	return out, nil
 }
 
-func (f *fakeStore) SetRoomPointer(ctx context.Context, roomID int64, activityID *int64) error {
-	f.rooms[roomID].CurrentActivityID = activityID
+func (f *fakeStore) SetRoomPointer(ctx context.Context, compID string, roomID int64, activityID *int64) error {
+	f.rooms[key{compID, roomID}].CurrentActivityID = activityID
 	return nil
 }
 
-func (f *fakeStore) MarkDone(ctx context.Context, id int64, end time.Time) error {
-	a := f.acts[id]
+func (f *fakeStore) MarkDone(ctx context.Context, compID string, id int64, end time.Time) error {
+	a := f.acts[key{compID, id}]
 	a.Status = "done"
 	e := end
 	a.ActualEnd = &e
 	return nil
 }
 
-func (f *fakeStore) MarkCurrent(ctx context.Context, id int64, start time.Time) error {
-	a := f.acts[id]
+func (f *fakeStore) MarkCurrent(ctx context.Context, compID string, id int64, start time.Time) error {
+	a := f.acts[key{compID, id}]
 	a.Status = "current"
 	s := start
 	a.ActualStart = &s
 	return nil
 }
 
-func (f *fakeStore) RestoreCurrent(ctx context.Context, id int64) error {
-	a := f.acts[id]
+func (f *fakeStore) RestoreCurrent(ctx context.Context, compID string, id int64) error {
+	a := f.acts[key{compID, id}]
 	a.Status = "current"
 	a.ActualEnd = nil
 	return nil
 }
 
-func (f *fakeStore) MarkPending(ctx context.Context, id int64) error {
-	a := f.acts[id]
+func (f *fakeStore) MarkPending(ctx context.Context, compID string, id int64) error {
+	a := f.acts[key{compID, id}]
 	a.Status = "pending"
 	a.ActualStart = nil
 	a.ActualEnd = nil
 	return nil
 }
 
-func (f *fakeStore) AddAnnouncement(ctx context.Context, roomID, activityID int64, action string, at time.Time) error {
-	f.annFull = append(f.annFull, ann{roomID, activityID, action, at})
+func (f *fakeStore) AddAnnouncement(ctx context.Context, compID string, roomID, activityID int64, action string, at time.Time) error {
+	f.annFull = append(f.annFull, ann{compID, roomID, activityID, action, at})
 	return nil
 }
 
-func (f *fakeStore) SetActualTimes(ctx context.Context, id int64, start, end *time.Time) error {
-	a := f.acts[id]
+func (f *fakeStore) SetActualTimes(ctx context.Context, compID string, id int64, start, end *time.Time) error {
+	a := f.acts[key{compID, id}]
 	a.ActualStart, a.ActualEnd = start, end
 	return nil
 }
 
-func (f *fakeStore) SetTimerStart(ctx context.Context, id int64, at *time.Time) error {
-	f.acts[id].TimerStartedAt = at
+func (f *fakeStore) SetTimerStart(ctx context.Context, compID string, id int64, at *time.Time) error {
+	f.acts[key{compID, id}].TimerStartedAt = at
 	return nil
 }
 
-func (f *fakeStore) UpdateActivitySchedule(ctx context.Context, a store.Activity) error {
-	cur, ok := f.acts[a.ID]
+func (f *fakeStore) UpdateActivitySchedule(ctx context.Context, compID string, a store.Activity) error {
+	cur, ok := f.acts[key{compID, a.ID}]
 	if !ok {
 		return nil
 	}
@@ -347,42 +452,52 @@ func (f *fakeStore) UpdateActivitySchedule(ctx context.Context, a store.Activity
 	cur.ActivityCode, cur.Name, cur.IsRound = a.ActivityCode, a.Name, a.IsRound
 	cur.RoundCode, cur.GroupNumber, cur.RoundName = a.RoundCode, a.GroupNumber, a.RoundName
 	cur.ScheduledStart, cur.ScheduledEnd = a.ScheduledStart, a.ScheduledEnd
-	f.inSched[a.ID] = true
+	f.inSched[key{compID, a.ID}] = true
 	return nil
 }
 
-func (f *fakeStore) SetInSchedule(ctx context.Context, id int64, v bool) error {
-	f.inSched[id] = v
+func (f *fakeStore) SetInSchedule(ctx context.Context, compID string, id int64, v bool) error {
+	f.inSched[key{compID, id}] = v
 	return nil
 }
 
-func (f *fakeStore) DeleteActivity(ctx context.Context, id int64) error {
-	delete(f.acts, id)
-	delete(f.inSched, id)
+func (f *fakeStore) DeleteActivity(ctx context.Context, compID string, id int64) error {
+	delete(f.acts, key{compID, id})
+	delete(f.inSched, key{compID, id})
 	return nil
 }
 
-func (f *fakeStore) ClearSyncGroups(ctx context.Context) error {
-	f.syncG = map[int64]store.SyncGroup{}
-	f.syncGRoom = map[int64][]int64{}
+func (f *fakeStore) ClearSyncGroups(ctx context.Context, compID string) error {
+	for k := range f.syncG {
+		if k.comp == compID {
+			delete(f.syncG, k)
+			delete(f.syncGRoom, k)
+		}
+	}
 	return nil
 }
 
-func (f *fakeStore) InsertAssignment(ctx context.Context, a store.Assignment) error {
-	f.asgs = append(f.asgs, a)
+func (f *fakeStore) InsertAssignment(ctx context.Context, compID string, a store.Assignment) error {
+	f.asgs = append(f.asgs, asg{compID, a})
 	return nil
 }
 
-func (f *fakeStore) ClearAssignments(ctx context.Context) error {
-	f.asgs = nil
+func (f *fakeStore) ClearAssignments(ctx context.Context, compID string) error {
+	kept := f.asgs[:0]
+	for _, a := range f.asgs {
+		if a.comp != compID {
+			kept = append(kept, a)
+		}
+	}
+	f.asgs = kept
 	return nil
 }
 
-func (f *fakeStore) AssignmentsForActivity(ctx context.Context, activityID int64) ([]store.Assignment, error) {
+func (f *fakeStore) AssignmentsForActivity(ctx context.Context, compID string, activityID int64) ([]store.Assignment, error) {
 	var out []store.Assignment
 	for _, a := range f.asgs {
-		if a.ActivityID == activityID {
-			out = append(out, a)
+		if a.comp == compID && a.ActivityID == activityID {
+			out = append(out, a.Assignment)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -404,10 +519,10 @@ func (f *fakeStore) AssignmentsForActivity(ctx context.Context, activityID int64
 	return out, nil
 }
 
-func (f *fakeStore) AddDayMark(ctx context.Context, roomID int64, action string, at time.Time) error {
-	f.dayMarks = append(f.dayMarks, store.DayMark{
+func (f *fakeStore) AddDayMark(ctx context.Context, compID string, roomID int64, action string, at time.Time) error {
+	f.dayMarks = append(f.dayMarks, markEntry{compID, store.DayMark{
 		ID: int64(len(f.dayMarks) + 1), RoomID: roomID, Action: action, OccurredAt: at,
-	})
+	}})
 	return nil
 }
 
@@ -421,25 +536,32 @@ func (f *fakeStore) SetDayMarkTime(ctx context.Context, id int64, at time.Time) 
 	return nil
 }
 
-func (f *fakeStore) DayMarksForRoom(ctx context.Context, roomID int64) ([]store.DayMark, error) {
+func (f *fakeStore) DayMarksForRoom(ctx context.Context, compID string, roomID int64) ([]store.DayMark, error) {
 	var out []store.DayMark
 	for _, m := range f.dayMarks {
-		if m.RoomID == roomID {
-			out = append(out, m)
+		if m.comp == compID && m.RoomID == roomID {
+			out = append(out, m.DayMark)
 		}
 	}
 	return out, nil
 }
 
-func (f *fakeStore) AllDayMarks(ctx context.Context) ([]store.DayMark, error) {
-	out := make([]store.DayMark, len(f.dayMarks))
-	copy(out, f.dayMarks)
+func (f *fakeStore) AllDayMarks(ctx context.Context, compID string) ([]store.DayMark, error) {
+	var out []store.DayMark
+	for _, m := range f.dayMarks {
+		if m.comp == compID {
+			out = append(out, m.DayMark)
+		}
+	}
 	return out, nil
 }
 
-func (f *fakeStore) RederiveRoomPointers(ctx context.Context) error {
-	for id, r := range f.rooms {
-		cur, _ := f.CurrentActivity(ctx, id)
+func (f *fakeStore) RederiveRoomPointers(ctx context.Context, compID string) error {
+	for k, r := range f.rooms {
+		if k.comp != compID {
+			continue
+		}
+		cur, _ := f.CurrentActivity(ctx, compID, k.id)
 		if cur != nil {
 			r.CurrentActivityID = &cur.ID
 		} else {

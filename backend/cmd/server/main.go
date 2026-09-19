@@ -63,30 +63,33 @@ func main() {
 		fatal("running migrations", "err", err)
 	}
 
-	// First-run seed: if no competition is loaded, take BOOTSTRAP_WCIF, else
-	// the last-cached wcif recorded in meta, else start empty (wait for /setup).
-	if meta, _ := store.Meta(ctx); meta["competition_id"] == "" {
-		src := cfg.Bootstrap
-		if src == "" {
-			src = meta["wcif_path"]
+	// First-run seed: a genuinely empty DB (nothing ever loaded) takes
+	// BOOTSTRAP_WCIF if set, else starts empty and waits for the web /
+	// picker. Postgres already persists across restarts, so this only ever
+	// fires once, unlike the old single-tenant "reseed on every boot".
+	comps, _ := store.ListCompetitions(ctx)
+	if len(comps) == 0 {
+		if cfg.Bootstrap == "" {
+			slog.Info("no competition loaded -- choose one from the web app")
+		} else if _, err := seed.ApplyFile(ctx, store, cfg.Bootstrap); err != nil {
+			slog.Warn("bootstrap seed failed", "src", cfg.Bootstrap, "err", err)
+		} else {
+			slog.Info("seeded competition", "src", cfg.Bootstrap)
+			comps, _ = store.ListCompetitions(ctx)
 		}
-		switch {
-		case src == "":
-			slog.Info("no competition loaded -- choose one from the web /setup page")
-		default:
-			if _, err := seed.ApplyFile(ctx, store, src); err != nil {
-				slog.Warn("bootstrap seed failed", "src", src, "err", err)
-			} else {
-				slog.Info("seeded competition", "src", src)
+	}
+	for _, c := range comps {
+		comp, _ := store.GetCompetition(ctx, c.ID)
+		if comp == nil {
+			continue
+		}
+		if comp.ScheduleErrorsRaw != "" && comp.ScheduleErrorsRaw != "null" && comp.ScheduleErrorsRaw != "[]" {
+			slog.Warn("schedule errors present -- shown on /admin as a pre-competition gate", "competition", c.ID, "detail", comp.ScheduleErrorsRaw)
+		}
+		if cfg.WCAConfigured() {
+			if ids := comp.AuthorizedIDsRaw; ids == "" || ids == "[]" || ids == "null" {
+				slog.Warn("competition lists no delegates -- any signed-in WCA user can operate it; set ALLOWED_WCA_IDS to restrict", "competition", c.ID)
 			}
-		}
-	}
-	if meta, _ := store.Meta(ctx); meta["schedule_errors"] != "" && meta["schedule_errors"] != "null" && meta["schedule_errors"] != "[]" {
-		slog.Warn("schedule errors present -- shown on /admin as a pre-competition gate", "detail", meta["schedule_errors"])
-	}
-	if meta, _ := store.Meta(ctx); cfg.WCAConfigured() {
-		if ids := meta["authorized_user_ids"]; ids == "" || ids == "[]" || ids == "null" {
-			slog.Warn("loaded competition lists no delegates -- any signed-in WCA user can operate; set ALLOWED_WCA_IDS to restrict")
 		}
 	}
 	if cfg.SessionSecretEphemeral && cfg.WCAConfigured() {

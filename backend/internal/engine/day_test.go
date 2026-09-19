@@ -12,43 +12,43 @@ import (
 func TestDayMarksPerRoom(t *testing.T) {
 	s := seeded(t)
 	ctx := context.Background()
-	rooms, _ := s.ListRooms(ctx)
+	rooms, _ := s.ListRooms(ctx, testCompID)
 	roomA, roomB := rooms[0].ID, rooms[1].ID
 
 	// starting a day that was never ended -> refused
-	if _, err := MarkDayStart(ctx, s, roomA); !errors.Is(err, ErrDayNotEnded) {
+	if _, err := MarkDayStart(ctx, s, testCompID, roomA); !errors.Is(err, ErrDayNotEnded) {
 		t.Fatalf("want ErrDayNotEnded, got %v", err)
 	}
 
-	if _, err := MarkDayEnd(ctx, s, roomA); err != nil {
+	if _, err := MarkDayEnd(ctx, s, testCompID, roomA); err != nil {
 		t.Fatalf("MarkDayEnd(A): %v", err)
 	}
-	endedA, _ := RoomDayEnded(ctx, s, roomA)
+	endedA, _ := RoomDayEnded(ctx, s, testCompID, roomA)
 	if !endedA {
 		t.Fatal("room A should read as day-ended")
 	}
 
 	// the OTHER room is untouched -- per-stage, not competition-wide
-	endedB, _ := RoomDayEnded(ctx, s, roomB)
+	endedB, _ := RoomDayEnded(ctx, s, testCompID, roomB)
 	if endedB {
 		t.Fatal("room B should not be affected by room A's day_end")
 	}
 
 	// ending an already-ended day -> refused
-	if _, err := MarkDayEnd(ctx, s, roomA); !errors.Is(err, ErrDayAlreadyEnded) {
+	if _, err := MarkDayEnd(ctx, s, testCompID, roomA); !errors.Is(err, ErrDayAlreadyEnded) {
 		t.Fatalf("want ErrDayAlreadyEnded, got %v", err)
 	}
 
-	if _, err := MarkDayStart(ctx, s, roomA); err != nil {
+	if _, err := MarkDayStart(ctx, s, testCompID, roomA); err != nil {
 		t.Fatalf("MarkDayStart(A): %v", err)
 	}
-	endedA, _ = RoomDayEnded(ctx, s, roomA)
+	endedA, _ = RoomDayEnded(ctx, s, testCompID, roomA)
 	if endedA {
 		t.Fatal("room A should read as day-started again")
 	}
 
 	// both marks for room A show up in the report's merged operator log
-	rep, err := ScheduleReport(ctx, s, ptime(t, "2026-01-12T00:00:00Z").Add(0))
+	rep, err := ScheduleReport(ctx, s, testCompID, ptime(t, "2026-01-12T00:00:00Z").Add(0))
 	if err != nil {
 		t.Fatalf("ScheduleReport: %v", err)
 	}
@@ -69,18 +69,18 @@ func TestDayMarksPerRoom(t *testing.T) {
 func TestAdjustDayMark(t *testing.T) {
 	s := seeded(t)
 	ctx := context.Background()
-	rooms, _ := s.ListRooms(ctx)
+	rooms, _ := s.ListRooms(ctx, testCompID)
 	roomA := rooms[0].ID
 
-	if _, err := AdjustDayMark(ctx, s, roomA, ptime(t, "2026-01-10T18:00:00Z").UTC()); !errors.Is(err, ErrNoDayMarks) {
+	if _, err := AdjustDayMark(ctx, s, testCompID, roomA, ptime(t, "2026-01-10T18:00:00Z").UTC()); !errors.Is(err, ErrNoDayMarks) {
 		t.Fatalf("want ErrNoDayMarks, got %v", err)
 	}
 
-	if _, err := MarkDayEnd(ctx, s, roomA); err != nil {
+	if _, err := MarkDayEnd(ctx, s, testCompID, roomA); err != nil {
 		t.Fatalf("MarkDayEnd: %v", err)
 	}
 	corrected := ptime(t, "2026-01-10T18:32:00Z").UTC()
-	res, err := AdjustDayMark(ctx, s, roomA, corrected)
+	res, err := AdjustDayMark(ctx, s, testCompID, roomA, corrected)
 	if err != nil {
 		t.Fatalf("AdjustDayMark: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestAdjustDayMark(t *testing.T) {
 		t.Fatalf("Action = %q, want day_end", res.Action)
 	}
 
-	view, err := RoomViewOf(ctx, s, roomA, 3)
+	view, err := RoomViewOf(ctx, s, testCompID, roomA, 3)
 	if err != nil {
 		t.Fatalf("RoomViewOf: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestAdjustDayMark(t *testing.T) {
 	}
 
 	// the corrected time shows up in the report too, not just live state.
-	rep, err := ScheduleReport(ctx, s, time.Time{})
+	rep, err := ScheduleReport(ctx, s, testCompID, time.Time{})
 	if err != nil {
 		t.Fatalf("ScheduleReport: %v", err)
 	}
@@ -126,10 +126,10 @@ func TestAutoDayBoundary(t *testing.T) {
 	s := newFakeStore()
 	ctx := context.Background()
 	const roomID = int64(1)
-	if err := s.InsertRoom(ctx, store.Room{ID: roomID, Name: "Stage A"}); err != nil {
+	if err := s.UpsertCompetition(ctx, store.Competition{ID: testCompID, Name: testCompID, Timezone: "UTC"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetMeta(ctx, "timezone", "UTC"); err != nil {
+	if err := s.InsertRoom(ctx, testCompID, store.Room{ID: roomID, Name: "Stage A"}); err != nil {
 		t.Fatal(err)
 	}
 	day1 := store.Activity{
@@ -143,22 +143,22 @@ func TestAutoDayBoundary(t *testing.T) {
 		Status: "pending",
 	}
 	for _, a := range []store.Activity{day1, day2} {
-		if err := s.InsertActivity(ctx, a); err != nil {
+		if err := s.InsertActivity(ctx, testCompID, a); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if _, err := Advance(ctx, s, roomID, nil); err != nil {
+	if _, err := Advance(ctx, s, testCompID, roomID, nil); err != nil {
 		t.Fatalf("Advance into day 1: %v", err)
 	}
-	if ended, _ := RoomDayEnded(ctx, s, roomID); ended {
+	if ended, _ := RoomDayEnded(ctx, s, testCompID, roomID); ended {
 		t.Fatal("should not be day-ended while day 1's round is still current")
 	}
 
-	if _, err := Finish(ctx, s, roomID, nil); err != nil {
+	if _, err := Finish(ctx, s, testCompID, roomID, nil); err != nil {
 		t.Fatalf("Finish day 1: %v", err)
 	}
-	ended, err := RoomDayEnded(ctx, s, roomID)
+	ended, err := RoomDayEnded(ctx, s, testCompID, roomID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestAutoDayBoundary(t *testing.T) {
 		t.Fatal("finishing the last round of the day should auto-mark it ended, even with day 2 still pending")
 	}
 
-	view, err := RoomViewOf(ctx, s, roomID, 3)
+	view, err := RoomViewOf(ctx, s, testCompID, roomID, 3)
 	if err != nil {
 		t.Fatalf("RoomViewOf: %v", err)
 	}
@@ -177,10 +177,10 @@ func TestAutoDayBoundary(t *testing.T) {
 		t.Fatalf("next up should still show day 2's round: %+v", view.NextUp)
 	}
 
-	if _, err := Advance(ctx, s, roomID, nil); err != nil {
+	if _, err := Advance(ctx, s, testCompID, roomID, nil); err != nil {
 		t.Fatalf("Advance into day 2: %v", err)
 	}
-	if ended, _ := RoomDayEnded(ctx, s, roomID); ended {
+	if ended, _ := RoomDayEnded(ctx, s, testCompID, roomID); ended {
 		t.Fatal("advancing into day 2 should auto-clear the day-ended mark")
 	}
 }

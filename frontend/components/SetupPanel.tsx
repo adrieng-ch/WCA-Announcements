@@ -6,15 +6,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   getSession,
+  listLocalCompetitions,
   managedCompetitions,
   searchCompetitions,
   setupCompetition,
 } from "@/lib/api";
-import type { Competition, Session } from "@/lib/types";
+import type { Competition, LocalCompetition, Session } from "@/lib/types";
 
 export function SetupPanel() {
   const params = useSearchParams();
   const [session, setSession] = useState<Session | null>(null);
+  const [local, setLocal] = useState<LocalCompetition[] | null>(null);
   const [managed, setManaged] = useState<{
     list: Competition[];
     msg?: string;
@@ -27,11 +29,18 @@ export function SetupPanel() {
   }>({ text: "", kind: "" });
   const [busy, setBusy] = useState<string | null>(null);
 
+  const loadLocal = useCallback(() => {
+    listLocalCompetitions()
+      .then(setLocal)
+      .catch(() => setLocal([]));
+  }, []);
+
   useEffect(() => {
     getSession()
       .then(setSession)
       .catch(() => setSession(null));
-  }, []);
+    loadLocal();
+  }, [loadLocal]);
 
   useEffect(() => {
     if (session?.logged_in) {
@@ -71,13 +80,14 @@ export function SetupPanel() {
             Loaded {r.competition_id} — {r.rooms.length} stage(s):{" "}
             {r.rooms.join(", ")}
             {errCount ? ` · ⚠ ${errCount} schedule error(s)` : ""}. Open the{" "}
-            <Link href="/admin" className="underline">
+            <Link href={`/${r.competition_id}/admin`} className="underline">
               console
             </Link>
             .
           </>
         ),
       });
+      loadLocal();
     } catch (e) {
       const inProgress =
         e instanceof ApiError &&
@@ -105,7 +115,7 @@ export function SetupPanel() {
     } finally {
       setBusy(null);
     }
-  }, []);
+  }, [loadLocal]);
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -154,10 +164,45 @@ export function SetupPanel() {
         WCIF.
       </p>
 
-      {session?.competition?.id && (
-        <Section title="Currently loaded">
-          <b>{session.competition.id}</b> · {session.competition.rooms} stage(s)
-          · {session.competition.timezone}
+      {local && local.length > 0 && (
+        <Section title="Competitions on this server">
+          <ul>
+            {local.map((c) => (
+              <li
+                key={c.id}
+                className="flex items-center justify-between gap-2.5 border-t border-neutral-200 py-2.5 first:border-t-0 dark:border-neutral-800"
+              >
+                <span>
+                  <b>{c.name}</b>{" "}
+                  {c.active ? (
+                    <span className="text-emerald-600 dark:text-emerald-500">
+                      · live
+                    </span>
+                  ) : (
+                    <span className="text-neutral-500">· finished</span>
+                  )}
+                  <br />
+                  <span className="text-[12.5px] text-neutral-500">
+                    {c.id} · {c.room_count} stage(s) · {c.timezone}
+                  </span>
+                </span>
+                <span className="flex gap-2 text-sm">
+                  <Link
+                    href={`/${c.id}`}
+                    className="rounded-lg border border-neutral-300 px-3 py-2 font-semibold dark:border-neutral-600"
+                  >
+                    Displays
+                  </Link>
+                  <Link
+                    href={`/${c.id}/admin`}
+                    className="rounded-lg bg-blue-600 px-3 py-2 font-semibold text-white"
+                  >
+                    Console
+                  </Link>
+                </span>
+              </li>
+            ))}
+          </ul>
         </Section>
       )}
 
@@ -295,14 +340,6 @@ export function SetupPanel() {
         )}
       </Section>
 
-      <div className="mt-4 flex gap-4 text-sm">
-        <Link href="/admin" className="text-blue-600 dark:text-blue-400">
-          Organizer console
-        </Link>
-        <Link href="/" className="text-blue-600 dark:text-blue-400">
-          Displays
-        </Link>
-      </div>
     </main>
   );
 }

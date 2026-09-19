@@ -22,27 +22,45 @@ type Activity struct {
 	Status         string
 	ActualStart    *time.Time
 	ActualEnd      *time.Time
+	InSchedule     bool
 	TimerStartedAt *time.Time
-}
-
-type DayMark struct {
-	ID         int64
-	RoomID     int64
-	Action     string
-	OccurredAt time.Time
+	CompetitionID  string
 }
 
 type Announcement struct {
-	ID         int64
-	RoomID     int64
-	ActivityID int64
-	Action     string
-	OccurredAt time.Time
+	ID            int64
+	RoomID        int64
+	ActivityID    int64
+	Action        string
+	OccurredAt    time.Time
+	CompetitionID string
 }
 
-type Meta struct {
-	Key   string
-	Value string
+type Assignment struct {
+	ActivityID    int64
+	PersonName    string
+	Role          string
+	Station       *int32
+	CompetitionID string
+}
+
+type Competition struct {
+	ID                string
+	Name              string
+	Timezone          string
+	WcifPath          *string
+	ScheduleErrors    string
+	AuthorizedUserIds string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type DayMark struct {
+	ID            int64
+	RoomID        int64
+	Action        string
+	OccurredAt    time.Time
+	CompetitionID string
 }
 
 type Room struct {
@@ -50,15 +68,18 @@ type Room struct {
 	Name              string
 	Color             *string
 	CurrentActivityID *int64
+	CompetitionID     string
 }
 
 type SyncGroup struct {
 	ID             int64
 	RoundCode      string
 	ScheduledStart time.Time
+	CompetitionID  string
 }
 
 type SyncGroupRoom struct {
-	SyncGroupID int64
-	RoomID      int64
+	SyncGroupID   int64
+	RoomID        int64
+	CompetitionID string
 }

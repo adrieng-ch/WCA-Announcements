@@ -84,14 +84,31 @@ export interface FullState {
   rooms: RoomView[];
 }
 
+// Global login identity -- GET /api/session. Not scoped to any competition.
 export interface Session {
   wca_configured: boolean;
   wca_origin: string;
   logged_in: boolean;
-  /** may run the operator controls (delegate of the loaded comp, or dev mode) */
-  is_operator: boolean;
   user: { id: number; name: string; wca_id: string; avatar: string } | null;
-  competition: { id: string; timezone: string; rooms: number } | null;
+}
+
+// GET /api/competitions/{compId}/session -- identity plus whether the
+// caller may run operator controls for THAT competition.
+export interface CompetitionSession extends Session {
+  /** may run the operator controls (delegate of this comp, or dev mode) */
+  is_operator: boolean;
+}
+
+// One row from GET /api/competitions/local -- every competition ever loaded
+// on this server, active or history.
+export interface LocalCompetition {
+  id: string;
+  name: string;
+  timezone: string;
+  room_count: number;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface Competition {

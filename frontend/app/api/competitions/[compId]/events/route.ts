@@ -1,10 +1,14 @@
-// SSE streaming proxy. Kept separate from the catch-all so the response body
-// is piped straight through without buffering.
+// SSE streaming proxy for one competition. Kept separate from the catch-all
+// so the response body is piped straight through without buffering.
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
-export async function GET(req: Request) {
-  const res = await fetch(`${API_URL}/api/events`, {
+export async function GET(
+  req: Request,
+  ctx: { params: Promise<{ compId: string }> },
+) {
+  const { compId } = await ctx.params;
+  const res = await fetch(`${API_URL}/api/competitions/${compId}/events`, {
     headers: {
       cookie: req.headers.get("cookie") ?? "",
       accept: "text/event-stream",

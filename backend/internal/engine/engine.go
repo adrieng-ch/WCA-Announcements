@@ -1,10 +1,14 @@
 // Package engine is the advance/finish/revert state machine and the read
 // model + end-of-competition report. Port of the Python state_machine.py.
 //
-// The unit of state is the ROOM: every room owns an independent pointer and
-// walks its own time-ordered queue. advance/finish/revert do zero cross-room
-// validation. SiblingStatus is a non-blocking hint for the UI. See CLAUDE.md
-// for why the hard cross-stage gate was removed.
+// The unit of state is the ROOM within a COMPETITION: every room owns an
+// independent pointer and walks its own time-ordered queue. advance/finish/
+// revert do zero cross-room validation. SiblingStatus is a non-blocking hint
+// for the UI. See CLAUDE.md for why the hard cross-stage gate was removed.
+//
+// Every exported function takes a competitionID (the WCA competition id) so
+// several competitions can be loaded and operated on at once -- see
+// store.Store's doc comment for why that scope has to reach this deep.
 package engine
 
 import (
@@ -26,6 +30,7 @@ var (
 	ErrActivityNotFound     = errors.New("no such activity")
 	ErrCannotAdjust         = errors.New("can only adjust the times of a running or finished activity")
 	ErrDifferentCompetition = errors.New("that WCIF is for a different competition")
+	ErrCompetitionNotLoaded = errors.New("no competition loaded with this id -- use setup first")
 )
 
 func now() time.Time { return time.Now().UTC() }
@@ -65,12 +70,12 @@ func int32p(p *int) *int32 {
 // insertAssignments clears and reloads the competitor/scrambler/runner
 // assignments. They are derived data with no state, so seed and reconcile
 // both rebuild them wholesale.
-func insertAssignments(ctx context.Context, tx store.Store, ing *wcif.Ingested) error {
-	if err := tx.ClearAssignments(ctx); err != nil {
+func insertAssignments(ctx context.Context, tx store.Store, compID string, ing *wcif.Ingested) error {
+	if err := tx.ClearAssignments(ctx, compID); err != nil {
 		return err
 	}
 	for _, a := range ing.Assignments {
-		if err := tx.InsertAssignment(ctx, store.Assignment{
+		if err := tx.InsertAssignment(ctx, compID, store.Assignment{
 			ActivityID: a.ActivityID, PersonName: a.PersonName, Role: a.Role, Station: int32p(a.Station),
 		}); err != nil {
 			return err
@@ -79,8 +84,11 @@ func insertAssignments(ctx context.Context, tx store.Store, ing *wcif.Ingested) 
 	return nil
 }
 
-// Seed wipes every table and reloads from a parsed WCIF.
+// Seed (re)loads one competition from a parsed WCIF: wipes just that
+// competition's own rows (never another's) and reloads from scratch. Never
+// TRUNCATEs -- every other competition ever loaded is untouched.
 func Seed(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath string) error {
+	compID := ing.CompetitionID
 	groups, mismatches := wcif.BuildSyncGroups(ing)
 	if mismatches == nil {
 		mismatches = []wcif.Mismatch{}
@@ -94,15 +102,21 @@ func Seed(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath strin
 	opsJSON, _ := json.Marshal(ops)
 
 	return s.WithTx(ctx, func(tx store.Store) error {
-		if err := tx.Reset(ctx); err != nil {
+		if err := tx.ResetCompetition(ctx, compID); err != nil {
+			return err
+		}
+		if err := tx.UpsertCompetition(ctx, store.Competition{
+			ID: compID, Name: ing.Name, Timezone: ing.Timezone,
+			WCIFPath: wcifPath, ScheduleErrorsRaw: string(errsJSON), AuthorizedIDsRaw: string(opsJSON),
+		}); err != nil {
 			return err
 		}
 		for _, room := range ing.Rooms {
-			if err := tx.InsertRoom(ctx, store.Room{ID: room.RoomID, Name: room.RoomName}); err != nil {
+			if err := tx.InsertRoom(ctx, compID, store.Room{ID: room.RoomID, Name: room.RoomName}); err != nil {
 				return err
 			}
 			for _, a := range room.Activities {
-				if err := tx.InsertActivity(ctx, store.Activity{
+				if err := tx.InsertActivity(ctx, compID, store.Activity{
 					ID: a.ID, RoomID: room.RoomID, ActivityCode: a.ActivityCode, Name: a.Name,
 					IsRound: a.IsRound, RoundCode: strp(a.RoundCode), GroupNumber: int32p(a.GroupNumber),
 					RoundName: strp(a.RoundName), ScheduledStart: a.StartUTC, ScheduledEnd: a.EndUTC,
@@ -114,33 +128,16 @@ func Seed(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath strin
 		}
 		for i, g := range groups {
 			sgID := int64(i + 1)
-			if err := tx.InsertSyncGroup(ctx, store.SyncGroup{ID: sgID, RoundCode: g.RoundCode, ScheduledStart: g.StartUTC}); err != nil {
+			if err := tx.InsertSyncGroup(ctx, compID, store.SyncGroup{ID: sgID, RoundCode: g.RoundCode, ScheduledStart: g.StartUTC}); err != nil {
 				return err
 			}
 			for _, m := range g.Members {
-				if err := tx.InsertSyncGroupRoom(ctx, sgID, m.RoomID); err != nil {
+				if err := tx.InsertSyncGroupRoom(ctx, compID, sgID, m.RoomID); err != nil {
 					return err
 				}
 			}
 		}
-		if err := insertAssignments(ctx, tx, ing); err != nil {
-			return err
-		}
-		meta := map[string]string{
-			"competition_id":      ing.CompetitionID,
-			"timezone":            ing.Timezone,
-			"schedule_errors":     string(errsJSON),
-			"authorized_user_ids": string(opsJSON), // WCA user ids of delegates/organizers
-		}
-		if wcifPath != "" {
-			meta["wcif_path"] = wcifPath
-		}
-		for k, v := range meta {
-			if err := tx.SetMeta(ctx, k, v); err != nil {
-				return err
-			}
-		}
-		return nil
+		return insertAssignments(ctx, tx, compID, ing)
 	})
 }
 
@@ -169,17 +166,17 @@ type RevertResult struct {
 }
 
 // Advance moves this room's pointer to its next pending activity.
-func Advance(ctx context.Context, s store.Store, roomID int64, expected *int64) (*AdvanceResult, error) {
+func Advance(ctx context.Context, s store.Store, compID string, roomID int64, expected *int64) (*AdvanceResult, error) {
 	var res *AdvanceResult
 	err := s.WithTx(ctx, func(tx store.Store) error {
-		cur, err := tx.CurrentActivity(ctx, roomID)
+		cur, err := tx.CurrentActivity(ctx, compID, roomID)
 		if err != nil {
 			return err
 		}
 		if err := checkExpected(cur, expected); err != nil {
 			return err
 		}
-		next, err := tx.NextPending(ctx, roomID)
+		next, err := tx.NextPending(ctx, compID, roomID)
 		if err != nil {
 			return err
 		}
@@ -189,24 +186,24 @@ func Advance(ctx context.Context, s store.Store, roomID int64, expected *int64) 
 		t := now()
 		var prevID *int64
 		if cur != nil {
-			if err := tx.MarkDone(ctx, cur.ID, t); err != nil {
+			if err := tx.MarkDone(ctx, compID, cur.ID, t); err != nil {
 				return err
 			}
 			prevID = &cur.ID
 		}
-		if err := tx.MarkCurrent(ctx, next.ID, t); err != nil {
+		if err := tx.MarkCurrent(ctx, compID, next.ID, t); err != nil {
 			return err
 		}
-		if err := tx.SetRoomPointer(ctx, roomID, &next.ID); err != nil {
+		if err := tx.SetRoomPointer(ctx, compID, roomID, &next.ID); err != nil {
 			return err
 		}
-		if err := tx.AddAnnouncement(ctx, roomID, next.ID, "advance", t); err != nil {
+		if err := tx.AddAnnouncement(ctx, compID, roomID, next.ID, "advance", t); err != nil {
 			return err
 		}
-		if err := autoStartDayIfEnded(ctx, tx, roomID, t); err != nil {
+		if err := autoStartDayIfEnded(ctx, tx, compID, roomID, t); err != nil {
 			return err
 		}
-		ss, err := siblingStatus(ctx, tx, roomID)
+		ss, err := siblingStatus(ctx, tx, compID, roomID)
 		if err != nil {
 			return err
 		}
@@ -221,10 +218,10 @@ func Advance(ctx context.Context, s store.Store, roomID int64, expected *int64) 
 
 // Finish closes a room's last running item out: current -> done with a real
 // actual_end, pointer cleared. Makes the report read as complete.
-func Finish(ctx context.Context, s store.Store, roomID int64, expected *int64) (*FinishResult, error) {
+func Finish(ctx context.Context, s store.Store, compID string, roomID int64, expected *int64) (*FinishResult, error) {
 	var res *FinishResult
 	err := s.WithTx(ctx, func(tx store.Store) error {
-		cur, err := tx.CurrentActivity(ctx, roomID)
+		cur, err := tx.CurrentActivity(ctx, compID, roomID)
 		if err != nil {
 			return err
 		}
@@ -235,16 +232,16 @@ func Finish(ctx context.Context, s store.Store, roomID int64, expected *int64) (
 			return fmt.Errorf("%w to finish: room %d", ErrNoCurrentActivity, roomID)
 		}
 		t := now()
-		if err := tx.MarkDone(ctx, cur.ID, t); err != nil {
+		if err := tx.MarkDone(ctx, compID, cur.ID, t); err != nil {
 			return err
 		}
-		if err := tx.SetRoomPointer(ctx, roomID, nil); err != nil {
+		if err := tx.SetRoomPointer(ctx, compID, roomID, nil); err != nil {
 			return err
 		}
-		if err := tx.AddAnnouncement(ctx, roomID, cur.ID, "finish", t); err != nil {
+		if err := tx.AddAnnouncement(ctx, compID, roomID, cur.ID, "finish", t); err != nil {
 			return err
 		}
-		if err := autoEndDayIfLast(ctx, tx, roomID, *cur, t); err != nil {
+		if err := autoEndDayIfLast(ctx, tx, compID, roomID, *cur, t); err != nil {
 			return err
 		}
 		res = &FinishResult{RoomID: roomID, FinishedActivityID: cur.ID, Name: cur.Name}
@@ -256,10 +253,10 @@ func Finish(ctx context.Context, s store.Store, roomID int64, expected *int64) (
 // Revert undoes this room's last state change: an advance (advanced item ->
 // pending, previous restored to current keeping its actual_start) or a finish
 // (finished item -> current, actual_end cleared).
-func Revert(ctx context.Context, s store.Store, roomID int64, expected *int64) (*RevertResult, error) {
+func Revert(ctx context.Context, s store.Store, compID string, roomID int64, expected *int64) (*RevertResult, error) {
 	var res *RevertResult
 	err := s.WithTx(ctx, func(tx store.Store) error {
-		cur, err := tx.CurrentActivity(ctx, roomID)
+		cur, err := tx.CurrentActivity(ctx, compID, roomID)
 		if err != nil {
 			return err
 		}
@@ -268,21 +265,21 @@ func Revert(ctx context.Context, s store.Store, roomID int64, expected *int64) (
 		}
 		t := now()
 		if cur == nil {
-			last, err := tx.LastAnnouncement(ctx, roomID)
+			last, err := tx.LastAnnouncement(ctx, compID, roomID)
 			if err != nil {
 				return err
 			}
 			if last != nil && last.Action == "finish" {
-				if err := tx.RestoreCurrent(ctx, last.ActivityID); err != nil {
+				if err := tx.RestoreCurrent(ctx, compID, last.ActivityID); err != nil {
 					return err
 				}
-				if err := tx.SetRoomPointer(ctx, roomID, &last.ActivityID); err != nil {
+				if err := tx.SetRoomPointer(ctx, compID, roomID, &last.ActivityID); err != nil {
 					return err
 				}
-				if err := tx.AddAnnouncement(ctx, roomID, last.ActivityID, "revert", t); err != nil {
+				if err := tx.AddAnnouncement(ctx, compID, roomID, last.ActivityID, "revert", t); err != nil {
 					return err
 				}
-				a, _ := tx.ActivityByID(ctx, last.ActivityID)
+				a, _ := tx.ActivityByID(ctx, compID, last.ActivityID)
 				id := last.ActivityID
 				res = &RevertResult{RoomID: roomID, ReopenedActivityID: &id, RestoredActivityID: &id}
 				if a != nil {
@@ -293,26 +290,26 @@ func Revert(ctx context.Context, s store.Store, roomID int64, expected *int64) (
 			return fmt.Errorf("%w: room %d", ErrNothingToRevert, roomID)
 		}
 
-		prev, err := tx.LatestDone(ctx, roomID)
+		prev, err := tx.LatestDone(ctx, compID, roomID)
 		if err != nil {
 			return err
 		}
-		if err := tx.MarkPending(ctx, cur.ID); err != nil {
+		if err := tx.MarkPending(ctx, compID, cur.ID); err != nil {
 			return err
 		}
 		if prev != nil {
-			if err := tx.RestoreCurrent(ctx, prev.ID); err != nil {
+			if err := tx.RestoreCurrent(ctx, compID, prev.ID); err != nil {
 				return err
 			}
-			if err := tx.SetRoomPointer(ctx, roomID, &prev.ID); err != nil {
+			if err := tx.SetRoomPointer(ctx, compID, roomID, &prev.ID); err != nil {
 				return err
 			}
 		} else {
-			if err := tx.SetRoomPointer(ctx, roomID, nil); err != nil {
+			if err := tx.SetRoomPointer(ctx, compID, roomID, nil); err != nil {
 				return err
 			}
 		}
-		if err := tx.AddAnnouncement(ctx, roomID, cur.ID, "revert", t); err != nil {
+		if err := tx.AddAnnouncement(ctx, compID, roomID, cur.ID, "revert", t); err != nil {
 			return err
 		}
 		reverted := cur.ID

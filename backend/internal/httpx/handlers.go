@@ -18,6 +18,7 @@ import (
 
 	"wcaannounce/internal/engine"
 	"wcaannounce/internal/seed"
+	"wcaannounce/internal/store"
 )
 
 func token(n int) string {
@@ -32,43 +33,53 @@ func (s *Server) sess(r *http.Request) (*sessionData, bool) {
 
 // ---- GET /api/session ----
 
+// handleSession reports only login identity -- there is no single "the"
+// competition anymore, see GET /api/competitions/{compID}/session for the
+// per-competition operator check.
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	meta, _ := s.store.Meta(ctx)
-	rooms, _ := s.store.ListRooms(ctx)
-
-	var comp any
-	if len(rooms) > 0 {
-		comp = map[string]any{
-			"id":       meta["competition_id"],
-			"timezone": meta["timezone"],
-			"rooms":    len(rooms),
-		}
-	}
 	sess, logged := s.sess(r)
 	out := map[string]any{
 		"wca_configured": s.wca.Configured(),
 		"wca_origin":     s.cfg.WCAOrigin,
 		"logged_in":      logged,
 		"user":           nil,
-		"competition":    comp,
+	}
+	if logged {
+		out["user"] = sess.User
+	}
+	writeJSON(w, 200, out)
+}
+
+// ---- GET /api/competitions/{compID}/session ----
+
+// handleCompetitionSession merges login identity with whether the caller may
+// run operator controls for THIS competition.
+func (s *Server) handleCompetitionSession(w http.ResponseWriter, r *http.Request) {
+	compID := chi.URLParam(r, "compID")
+	sess, logged := s.sess(r)
+	out := map[string]any{
+		"wca_configured": s.wca.Configured(),
+		"wca_origin":     s.cfg.WCAOrigin,
+		"logged_in":      logged,
+		"user":           nil,
 		// true = may run operator controls. Always true in dev/LAN mode.
 		"is_operator": !s.wca.Configured(),
 	}
 	if logged {
 		out["user"] = sess.User
 		if s.wca.Configured() {
-			ok, _ := s.isOperator(ctx, sess)
+			ok, _ := s.isOperator(r.Context(), sess, compID)
 			out["is_operator"] = ok
 		}
 	}
 	writeJSON(w, 200, out)
 }
 
-// ---- GET /api/state ----
+// ---- GET /api/competitions/{compID}/state ----
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
-	st, err := engine.FullStateOf(r.Context(), s.store, s.lookahead)
+	compID := chi.URLParam(r, "compID")
+	st, err := engine.FullStateOf(r.Context(), s.store, compID, s.lookahead)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -77,13 +88,14 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRoomState(w http.ResponseWriter, r *http.Request) {
+	compID := chi.URLParam(r, "compID")
 	id, err := strconv.ParseInt(chi.URLParam(r, "roomID"), 10, 64)
 	if err != nil {
 		writeErr(w, 400, "bad room id")
 		return
 	}
 	ctx := r.Context()
-	view, err := engine.RoomViewOf(ctx, s.store, id, s.lookahead)
+	view, err := engine.RoomViewOf(ctx, s.store, compID, id, s.lookahead)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -92,21 +104,28 @@ func (s *Server) handleRoomState(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "no such room")
 		return
 	}
-	meta, _ := s.store.Meta(ctx)
+	comp, _ := s.store.GetCompetition(ctx, compID)
 	writeJSON(w, 200, map[string]any{
-		"competition_id":  meta["competition_id"],
-		"timezone":        meta["timezone"],
-		"schedule_errors": scheduleErrors(meta),
+		"competition_id":  compID,
+		"timezone":        compTimezone(comp),
+		"schedule_errors": scheduleErrors(comp),
 		"room":            view,
 	})
 }
 
-// scheduleErrors decodes meta["schedule_errors"] and always returns a non-nil
-// slice, so the JSON field is [] rather than null when there are none.
-func scheduleErrors(meta map[string]string) []any {
+func compTimezone(comp *store.Competition) string {
+	if comp == nil {
+		return ""
+	}
+	return comp.Timezone
+}
+
+// scheduleErrors decodes a competition's schedule_errors and always returns a
+// non-nil slice, so the JSON field is [] rather than null when there are none.
+func scheduleErrors(comp *store.Competition) []any {
 	out := []any{}
-	if raw := meta["schedule_errors"]; raw != "" && raw != "null" {
-		_ = json.Unmarshal([]byte(raw), &out)
+	if comp != nil && comp.ScheduleErrorsRaw != "" && comp.ScheduleErrorsRaw != "null" {
+		_ = json.Unmarshal([]byte(comp.ScheduleErrorsRaw), &out)
 	}
 	if out == nil {
 		out = []any{}
@@ -114,9 +133,10 @@ func scheduleErrors(meta map[string]string) []any {
 	return out
 }
 
-// ---- POST /api/rooms/{id}/{advance|finish|revert} ----
+// ---- POST /api/competitions/{compID}/rooms/{id}/{advance|finish|revert|...} ----
 
 func (s *Server) handleRoomAction(w http.ResponseWriter, r *http.Request) {
+	compID := chi.URLParam(r, "compID")
 	id, err := strconv.ParseInt(chi.URLParam(r, "roomID"), 10, 64)
 	if err != nil {
 		writeErr(w, 400, "bad room id")
@@ -136,19 +156,19 @@ func (s *Server) handleRoomAction(w http.ResponseWriter, r *http.Request) {
 	var res any
 	switch action {
 	case "advance":
-		res, err = engine.Advance(ctx, s.store, id, body.ExpectedCurrentID)
+		res, err = engine.Advance(ctx, s.store, compID, id, body.ExpectedCurrentID)
 	case "finish":
-		res, err = engine.Finish(ctx, s.store, id, body.ExpectedCurrentID)
+		res, err = engine.Finish(ctx, s.store, compID, id, body.ExpectedCurrentID)
 	case "revert":
-		res, err = engine.Revert(ctx, s.store, id, body.ExpectedCurrentID)
+		res, err = engine.Revert(ctx, s.store, compID, id, body.ExpectedCurrentID)
 	case "timer_start":
-		res, err = engine.StartTimer(ctx, s.store, id, body.ExpectedCurrentID)
+		res, err = engine.StartTimer(ctx, s.store, compID, id, body.ExpectedCurrentID)
 	case "timer_clear":
-		res, err = engine.ClearTimer(ctx, s.store, id, body.ExpectedCurrentID)
+		res, err = engine.ClearTimer(ctx, s.store, compID, id, body.ExpectedCurrentID)
 	case "day_end":
-		res, err = engine.MarkDayEnd(ctx, s.store, id)
+		res, err = engine.MarkDayEnd(ctx, s.store, compID, id)
 	case "day_start":
-		res, err = engine.MarkDayStart(ctx, s.store, id)
+		res, err = engine.MarkDayStart(ctx, s.store, compID, id)
 	default:
 		writeErr(w, 404, "unknown action")
 		return
@@ -169,8 +189,8 @@ func (s *Server) handleRoomAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	slog.InfoContext(ctx, "stage action", "action", action, "room", id, s.actor(r))
-	s.broadcastState(context.Background())
+	slog.InfoContext(ctx, "stage action", "action", action, "competition", compID, "room", id, s.actor(r))
+	s.broadcastState(context.Background(), compID)
 	writeOK(w, res)
 }
 
@@ -186,7 +206,7 @@ func (s *Server) actor(r *http.Request) slog.Attr {
 	return slog.String("actor", "anon")
 }
 
-// ---- GET /api/competitions ----
+// ---- GET /api/competitions (remote WCA search) ----
 
 func (s *Server) handleCompetitions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -230,37 +250,58 @@ func (s *Server) handleCompetitions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"competitions": comps})
 }
 
-// ---- POST /api/setup ----
+// ---- GET /api/competitions/local ----
+
+// handleLocalCompetitions lists every competition ever loaded into this
+// instance -- history and currently-active alike. Public, like every other
+// read.
+func (s *Server) handleLocalCompetitions(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.store.ListCompetitions(r.Context())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	out := make([]map[string]any, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, map[string]any{
+			"id": c.ID, "name": c.Name, "timezone": c.Timezone,
+			"room_count": c.RoomCount, "active": c.Active(),
+			"created_at": c.CreatedAt.UTC().Format(time.RFC3339),
+			"updated_at": c.UpdatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	writeJSON(w, 200, map[string]any{"competitions": out})
+}
+
+// ---- POST /api/competitions/{compID}/setup ----
 
 var validCompID = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
-	// (auth is handled by requireAuth middleware)
-	var body struct {
-		CompetitionID string `json:"competition_id"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	if !validCompID.MatchString(body.CompetitionID) {
-		writeErr(w, 400, "competition_id required")
+	// (auth is handled by requireSession middleware; the delegate check below
+	// is against the competition being loaded)
+	compID := chi.URLParam(r, "compID")
+	if !validCompID.MatchString(compID) {
+		writeErr(w, 400, "bad competition id")
 		return
 	}
 	ctx := r.Context()
 
-	// Live footgun guard: /api/setup TRUNCATEs everything. Refuse if the
-	// current competition is underway (any activity not 'pending') unless
-	// ?force=true.
+	// Live footgun guard: this REPLACES this one competition's data.
+	// Refuse if it's already underway (any activity not 'pending') unless
+	// ?force=true. Never touches any other competition.
 	if r.URL.Query().Get("force") != "true" {
-		if acts, err := s.store.AllActivities(ctx); err == nil {
+		if acts, err := s.store.AllActivities(ctx, compID); err == nil {
 			for _, a := range acts {
 				if a.Status != "pending" {
-					writeErr(w, 409, "a competition is already in progress — retry with force to replace it")
+					writeErr(w, 409, "this competition is already in progress — retry with force to replace it")
 					return
 				}
 			}
 		}
 	}
 
-	data, err := s.wca.FetchPublicWCIF(ctx, body.CompetitionID)
+	data, err := s.wca.FetchPublicWCIF(ctx, compID)
 	if err != nil {
 		writeErr(w, 502, err.Error())
 		return
@@ -280,7 +321,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	path, err := seed.Cache(s.cfg.CacheDir, body.CompetitionID, data)
+	path, err := seed.Cache(s.cfg.CacheDir, compID, data)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -291,9 +332,9 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.InfoContext(ctx, "competition loaded", "comp", ing.CompetitionID,
 		"rooms", len(ing.Rooms), s.actor(r))
-	s.broadcastState(context.Background())
+	s.broadcastState(context.Background(), compID)
 
-	meta, _ := s.store.Meta(ctx)
+	comp, _ := s.store.GetCompetition(ctx, compID)
 	rooms := make([]string, 0, len(ing.Rooms))
 	for _, rm := range ing.Rooms {
 		rooms = append(rooms, rm.RoomName)
@@ -303,11 +344,11 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		"competition_id":  ing.CompetitionID,
 		"timezone":        ing.Timezone,
 		"rooms":           rooms,
-		"schedule_errors": scheduleErrors(meta),
+		"schedule_errors": scheduleErrors(comp),
 	})
 }
 
-// ---- PATCH /api/activities/{id}/times ----
+// ---- PATCH /api/competitions/{compID}/activities/{id}/times ----
 
 func parseOptTime(s *string) (*time.Time, error) {
 	if s == nil || *s == "" {
@@ -322,6 +363,7 @@ func parseOptTime(s *string) (*time.Time, error) {
 }
 
 func (s *Server) handleAdjustTimes(w http.ResponseWriter, r *http.Request) {
+	compID := chi.URLParam(r, "compID")
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
 		writeErr(w, 400, "bad activity id")
@@ -345,7 +387,7 @@ func (s *Server) handleAdjustTimes(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "actual_end: "+err.Error())
 		return
 	}
-	res, err := engine.AdjustTimes(r.Context(), s.store, id, start, end)
+	res, err := engine.AdjustTimes(r.Context(), s.store, compID, id, start, end)
 	if err != nil {
 		switch {
 		case errors.Is(err, engine.ErrActivityNotFound):
@@ -357,20 +399,20 @@ func (s *Server) handleAdjustTimes(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	slog.InfoContext(r.Context(), "time adjusted", "activity", id,
+	slog.InfoContext(r.Context(), "time adjusted", "competition", compID, "activity", id,
 		"actual_start", body.ActualStart, "actual_end", body.ActualEnd, s.actor(r))
-	s.broadcastState(context.Background())
+	s.broadcastState(context.Background(), compID)
 	writeOK(w, res)
 }
 
-// ---- POST /api/reconcile ----
+// ---- POST /api/competitions/{compID}/reconcile ----
 
 func (s *Server) handleReconcile(w http.ResponseWriter, r *http.Request) {
+	compID := chi.URLParam(r, "compID")
 	ctx := r.Context()
-	meta, _ := s.store.Meta(ctx)
-	compID := meta["competition_id"]
-	if compID == "" {
-		writeErr(w, 409, "no competition is loaded")
+	comp, _ := s.store.GetCompetition(ctx, compID)
+	if comp == nil {
+		writeErr(w, 409, "no competition is loaded with this id — use setup first")
 		return
 	}
 	data, err := s.wca.FetchPublicWCIF(ctx, compID)
@@ -395,7 +437,7 @@ func (s *Server) handleReconcile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	res, err := engine.Reconcile(ctx, s.store, ing, path)
+	res, err := engine.Reconcile(ctx, s.store, compID, ing, path)
 	if err != nil {
 		if errors.Is(err, engine.ErrDifferentCompetition) {
 			writeErr(w, 409, err.Error())
@@ -407,14 +449,15 @@ func (s *Server) handleReconcile(w http.ResponseWriter, r *http.Request) {
 	slog.InfoContext(ctx, "schedule reconciled", "comp", compID,
 		"added", res.Added, "updated", res.Updated, "removed", res.Removed,
 		"orphaned", res.Orphaned, "new_rooms", res.NewRooms, s.actor(r))
-	s.broadcastState(context.Background())
+	s.broadcastState(context.Background(), compID)
 	writeOK(w, res)
 }
 
-// ---- GET /api/report[.csv] , /api/log.csv ----
+// ---- GET /api/competitions/{compID}/report[.csv] , /log.csv ----
 
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
-	rep, err := engine.ScheduleReport(r.Context(), s.store, time.Time{})
+	compID := chi.URLParam(r, "compID")
+	rep, err := engine.ScheduleReport(r.Context(), s.store, compID, time.Time{})
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -422,12 +465,13 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, rep)
 }
 
-// ---- PATCH /api/rooms/{roomID}/day-mark ----
+// ---- PATCH /api/competitions/{compID}/rooms/{roomID}/day-mark ----
 
 // handleAdjustDayMark corrects the timestamp of a room's most recent
 // day_end/day_start mark (see engine.AdjustDayMark) -- e.g. Finish
 // auto-marked the day ended a few minutes after it actually happened.
 func (s *Server) handleAdjustDayMark(w http.ResponseWriter, r *http.Request) {
+	compID := chi.URLParam(r, "compID")
 	id, err := strconv.ParseInt(chi.URLParam(r, "roomID"), 10, 64)
 	if err != nil {
 		writeErr(w, 400, "bad room id")
@@ -449,7 +493,7 @@ func (s *Server) handleAdjustDayMark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "occurred_at is required")
 		return
 	}
-	res, err := engine.AdjustDayMark(r.Context(), s.store, id, *at)
+	res, err := engine.AdjustDayMark(r.Context(), s.store, compID, id, *at)
 	if err != nil {
 		if errors.Is(err, engine.ErrNoDayMarks) {
 			writeErr(w, 409, err.Error())
@@ -458,69 +502,70 @@ func (s *Server) handleAdjustDayMark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	slog.InfoContext(r.Context(), "day mark adjusted", "room", id, "occurred_at", body.OccurredAt, s.actor(r))
-	s.broadcastState(context.Background())
+	slog.InfoContext(r.Context(), "day mark adjusted", "competition", compID, "room", id, "occurred_at", body.OccurredAt, s.actor(r))
+	s.broadcastState(context.Background(), compID)
 	writeOK(w, res)
 }
 
-func (s *Server) fileName(ctx context.Context, kind, ext string) string {
-	meta, _ := s.store.Meta(ctx)
-	comp := meta["competition_id"]
+func (s *Server) fileName(compID, kind, ext string) string {
+	comp := compID
 	if comp == "" {
 		comp = "competition"
 	}
 	return regexp.MustCompile(`[^A-Za-z0-9_-]`).ReplaceAllString(comp, "_") + "-" + kind + "." + ext
 }
 
-func (s *Server) csvName(ctx context.Context, kind string) string {
-	return s.fileName(ctx, kind, "csv")
+func (s *Server) csvName(compID, kind string) string {
+	return s.fileName(compID, kind, "csv")
 }
 
-// ---- GET /api/wcif.json ----
+// ---- GET /api/competitions/{compID}/wcif.json ----
 
 // handleWCIFDownload serves the exact raw WCIF this competition was last
-// (re)seeded from -- the same bytes /api/setup or /api/reconcile fetched and
-// cached to disk, for comparing what the app ingested against what WCA
-// actually published.
+// (re)seeded from -- the same bytes setup or reconcile fetched and cached to
+// disk, for comparing what the app ingested against what WCA actually
+// published.
 func (s *Server) handleWCIFDownload(w http.ResponseWriter, r *http.Request) {
-	meta, err := s.store.Meta(r.Context())
+	compID := chi.URLParam(r, "compID")
+	comp, err := s.store.GetCompetition(r.Context(), compID)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	path := meta["wcif_path"]
-	if path == "" {
+	if comp == nil || comp.WCIFPath == "" {
 		writeErr(w, 404, "no competition loaded (or no cached WCIF for it)")
 		return
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(comp.WCIFPath)
 	if err != nil {
 		writeErr(w, 500, "could not read cached WCIF: "+err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+s.fileName(r.Context(), "wcif", "json")+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+s.fileName(compID, "wcif", "json")+`"`)
 	_, _ = w.Write(data)
 }
 
 func (s *Server) handleReportCSV(w http.ResponseWriter, r *http.Request) {
-	body, err := engine.ReportCSV(r.Context(), s.store, time.Time{})
+	compID := chi.URLParam(r, "compID")
+	body, err := engine.ReportCSV(r.Context(), s.store, compID, time.Time{})
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+s.csvName(r.Context(), "schedule-actuals")+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+s.csvName(compID, "schedule-actuals")+`"`)
 	_, _ = w.Write([]byte(body))
 }
 
 func (s *Server) handleLogCSV(w http.ResponseWriter, r *http.Request) {
-	body, err := engine.LogCSV(r.Context(), s.store)
+	compID := chi.URLParam(r, "compID")
+	body, err := engine.LogCSV(r.Context(), s.store, compID)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+s.csvName(r.Context(), "operator-log")+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+s.csvName(compID, "operator-log")+`"`)
 	_, _ = w.Write([]byte(body))
 }

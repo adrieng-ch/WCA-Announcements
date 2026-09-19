@@ -18,21 +18,21 @@ type Server struct {
 	cfg       config.Config
 	store     store.Store
 	wca       *wca.Client
-	hub       *hub
+	hubs      *hubSet
 	sign      *signer
 	lookahead int
 }
 
 func NewServer(cfg config.Config, st store.Store, w *wca.Client) *Server {
 	return &Server{
-		cfg: cfg, store: st, wca: w, hub: newHub(), lookahead: 3,
+		cfg: cfg, store: st, wca: w, hubs: newHubSet(), lookahead: 3,
 		sign: &signer{key: cfg.SessionSecret},
 	}
 }
 
 // Shutdown closes every open SSE stream so http.Server.Shutdown doesn't wait
 // on them.
-func (s *Server) Shutdown() { s.hub.close() }
+func (s *Server) Shutdown() { s.hubs.closeAll() }
 
 func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
@@ -50,37 +50,42 @@ func (s *Server) Router() http.Handler {
 
 	// SSE runs forever -- never put it under a request timeout, and it must
 	// not inherit CORS/timeout groups below.
-	r.Get("/api/events", s.handleEvents)
+	r.Get("/api/competitions/{compID}/events", s.handleEvents)
 
 	// OAuth redirects: no timeout needed, small handlers.
 	r.Get("/login", s.handleLogin)
 	r.Get("/oauth/callback", s.handleOAuthCallback)
 	r.Get("/logout", s.handleLogout)
 
-	// Everything else: a request deadline. /api/setup gets longer because it
-	// downloads a WCIF and re-seeds a whole schedule in one transaction.
+	// Everything else: a request deadline. setup/reconcile get longer because
+	// they download a WCIF and re-seed a whole schedule in one transaction.
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(30 * time.Second))
 
 		r.Get("/api/health", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
 		r.Get("/api/session", s.handleSession)
-		r.Get("/api/state", s.handleState)
-		r.Get("/api/state/{roomID}", s.handleRoomState)
-		r.Get("/api/competitions", s.handleCompetitions)
-		r.Get("/api/report", s.handleReport)
-		r.Get("/api/report.csv", s.handleReportCSV)
-		r.Get("/api/log.csv", s.handleLogCSV)
-		r.Get("/api/wcif.json", s.handleWCIFDownload)
-		r.Post("/api/rooms/{roomID}/{action}", s.requireOperator(s.handleRoomAction))
-		r.Patch("/api/activities/{id}/times", s.requireOperator(s.handleAdjustTimes))
-		r.Patch("/api/rooms/{roomID}/day-mark", s.requireOperator(s.handleAdjustDayMark))
+		r.Get("/api/competitions", s.handleCompetitions)            // remote WCA search
+		r.Get("/api/competitions/local", s.handleLocalCompetitions) // history + active, from our own DB
+
+		r.Route("/api/competitions/{compID}", func(r chi.Router) {
+			r.Get("/session", s.handleCompetitionSession)
+			r.Get("/state", s.handleState)
+			r.Get("/state/{roomID}", s.handleRoomState)
+			r.Get("/report", s.handleReport)
+			r.Get("/report.csv", s.handleReportCSV)
+			r.Get("/log.csv", s.handleLogCSV)
+			r.Get("/wcif.json", s.handleWCIFDownload)
+			r.Post("/rooms/{roomID}/{action}", s.requireOperator(s.handleRoomAction))
+			r.Patch("/activities/{id}/times", s.requireOperator(s.handleAdjustTimes))
+			r.Patch("/rooms/{roomID}/day-mark", s.requireOperator(s.handleAdjustDayMark))
+		})
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(120 * time.Second))
 		// setup + reconcile fetch a WCIF and do their own per-competition
-		// delegate check (against the comp being loaded, not the one loaded).
-		r.Post("/api/setup", s.requireSession(s.handleSetup))
-		r.Post("/api/reconcile", s.requireSession(s.handleReconcile))
+		// delegate check (against the competition in the URL).
+		r.Post("/api/competitions/{compID}/setup", s.requireSession(s.handleSetup))
+		r.Post("/api/competitions/{compID}/reconcile", s.requireSession(s.handleReconcile))
 	})
 
 	return r

@@ -147,11 +147,11 @@ func toActivityDTO(a *store.Activity) *ActivityDTO {
 
 // withGroupInfo annotates a group DTO with "which group of how many" within
 // its round in this room.
-func withGroupInfo(ctx context.Context, s store.Store, roomID int64, dto *ActivityDTO) (*ActivityDTO, error) {
+func withGroupInfo(ctx context.Context, s store.Store, compID string, roomID int64, dto *ActivityDTO) (*ActivityDTO, error) {
 	if dto == nil || dto.GroupNumber == nil || dto.RoundCode == nil {
 		return dto, nil
 	}
-	ids, err := s.GroupActivityIDs(ctx, roomID, *dto.RoundCode)
+	ids, err := s.GroupActivityIDs(ctx, compID, roomID, *dto.RoundCode)
 	if err != nil {
 		return nil, err
 	}
@@ -189,69 +189,73 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
-func RoomViewOf(ctx context.Context, s store.Store, roomID int64, lookahead int) (*RoomView, error) {
-	room, err := s.GetRoom(ctx, roomID)
+func RoomViewOf(ctx context.Context, s store.Store, compID string, roomID int64, lookahead int) (*RoomView, error) {
+	room, err := s.GetRoom(ctx, compID, roomID)
 	if err != nil || room == nil {
 		return nil, err
 	}
-	cur, err := s.CurrentActivity(ctx, roomID)
+	cur, err := s.CurrentActivity(ctx, compID, roomID)
 	if err != nil {
 		return nil, err
 	}
-	curDTO, err := withGroupInfo(ctx, s, roomID, toActivityDTO(cur))
+	curDTO, err := withGroupInfo(ctx, s, compID, roomID, toActivityDTO(cur))
 	if err != nil {
 		return nil, err
 	}
-	nextRows, err := s.NextUp(ctx, roomID, lookahead)
+	nextRows, err := s.NextUp(ctx, compID, roomID, lookahead)
 	if err != nil {
 		return nil, err
 	}
 	nextUp := make([]ActivityDTO, 0, len(nextRows))
 	for i := range nextRows {
-		d, err := withGroupInfo(ctx, s, roomID, toActivityDTO(&nextRows[i]))
+		d, err := withGroupInfo(ctx, s, compID, roomID, toActivityDTO(&nextRows[i]))
 		if err != nil {
 			return nil, err
 		}
 		nextUp = append(nextUp, *d)
 	}
-	done, pending, err := s.Counts(ctx, roomID)
+	done, pending, err := s.Counts(ctx, compID, roomID)
 	if err != nil {
 		return nil, err
 	}
-	meta, err := s.Meta(ctx)
+	comp, err := s.GetCompetition(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
-	loc := loadLoc(meta)
+	tz := ""
+	if comp != nil {
+		tz = comp.Timezone
+	}
+	loc := loadLoc(tz)
 	// Only fetched when needed: nextOtherOf's drift baseline once nothing is
 	// current, and (below) the day number of a room that's marked ended.
 	var latestDone *store.Activity
 	if cur == nil {
-		latestDone, err = s.LatestDone(ctx, roomID)
+		latestDone, err = s.LatestDone(ctx, compID, roomID)
 		if err != nil {
 			return nil, err
 		}
 	}
-	nextOther, err := nextOtherOf(ctx, s, roomID, cur, latestDone, nextRows, loc)
+	nextOther, err := nextOtherOf(ctx, s, compID, roomID, cur, latestDone, nextRows, loc)
 	if err != nil {
 		return nil, err
 	}
-	concurrentOthers, err := concurrentOthersOf(ctx, s, roomID, cur, loc)
+	concurrentOthers, err := concurrentOthersOf(ctx, s, compID, roomID, cur, loc)
 	if err != nil {
 		return nil, err
 	}
-	ss, err := siblingStatus(ctx, s, roomID)
+	ss, err := siblingStatus(ctx, s, compID, roomID)
 	if err != nil {
 		return nil, err
 	}
 	var asg *Assignments
 	if cur != nil {
-		asg, err = assignmentsOf(ctx, s, cur.ID)
+		asg, err = assignmentsOf(ctx, s, compID, cur.ID)
 		if err != nil {
 			return nil, err
 		}
 	}
-	marks, err := s.DayMarksForRoom(ctx, roomID)
+	marks, err := s.DayMarksForRoom(ctx, compID, roomID)
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +266,7 @@ func RoomViewOf(ctx context.Context, s store.Store, roomID int64, lookahead int)
 	}
 	var endedDay, nextDay int
 	if (isDayEnded && latestDone != nil) || len(nextRows) > 0 {
-		rows, err := s.AllActivities(ctx)
+		rows, err := s.AllActivities(ctx, compID)
 		if err != nil {
 			return nil, err
 		}
@@ -299,7 +303,7 @@ func RoomViewOf(ctx context.Context, s store.Store, roomID int64, lookahead int)
 // "5x5x5 Round 1 Group 2") -- that's prep for a LATER round, not a break
 // after the current one, and anchoring on the start would wrongly surface
 // it as "next" the moment the overlapping round became current.
-func nextOtherOf(ctx context.Context, s store.Store, roomID int64, cur, latestDone *store.Activity, nextRounds []store.Activity, loc *time.Location) (*OtherActivityDTO, error) {
+func nextOtherOf(ctx context.Context, s store.Store, compID string, roomID int64, cur, latestDone *store.Activity, nextRounds []store.Activity, loc *time.Location) (*OtherActivityDTO, error) {
 	anchor := time.Time{}
 	var drift time.Duration
 	switch {
@@ -314,7 +318,7 @@ func nextOtherOf(ctx context.Context, s store.Store, roomID int64, cur, latestDo
 			drift = latestDone.ActualEnd.Sub(latestDone.ScheduledEnd)
 		}
 	}
-	other, err := s.NextOtherActivity(ctx, roomID, anchor)
+	other, err := s.NextOtherActivity(ctx, compID, roomID, anchor)
 	if err != nil || other == nil {
 		return nil, err
 	}
@@ -346,11 +350,11 @@ func otherDTO(other store.Activity, anchor time.Time, drift time.Duration, loc *
 // "5x5x5 Round 1 Group 2") -- these aren't a "next" gap (see nextOtherOf)
 // since they don't block the room's own round sequence, but they're still
 // relevant right now and should be visible somewhere.
-func concurrentOthersOf(ctx context.Context, s store.Store, roomID int64, cur *store.Activity, loc *time.Location) ([]OtherActivityDTO, error) {
+func concurrentOthersOf(ctx context.Context, s store.Store, compID string, roomID int64, cur *store.Activity, loc *time.Location) ([]OtherActivityDTO, error) {
 	if cur == nil {
 		return []OtherActivityDTO{}, nil // never null in the JSON -- the frontend doesn't guard against it
 	}
-	overlapping, err := s.OverlappingOtherActivities(ctx, roomID, cur.ScheduledStart, cur.ScheduledEnd)
+	overlapping, err := s.OverlappingOtherActivities(ctx, compID, roomID, cur.ScheduledStart, cur.ScheduledEnd)
 	if err != nil {
 		return nil, err
 	}
@@ -365,8 +369,8 @@ func concurrentOthersOf(ctx context.Context, s store.Store, roomID int64, cur *s
 	return out, nil
 }
 
-func assignmentsOf(ctx context.Context, s store.Store, activityID int64) (*Assignments, error) {
-	rows, err := s.AssignmentsForActivity(ctx, activityID)
+func assignmentsOf(ctx context.Context, s store.Store, compID string, activityID int64) (*Assignments, error) {
+	rows, err := s.AssignmentsForActivity(ctx, compID, activityID)
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -385,25 +389,28 @@ func assignmentsOf(ctx context.Context, s store.Store, activityID int64) (*Assig
 	return a, nil
 }
 
-func FullStateOf(ctx context.Context, s store.Store, lookahead int) (*FullState, error) {
-	meta, err := s.Meta(ctx)
+func FullStateOf(ctx context.Context, s store.Store, compID string, lookahead int) (*FullState, error) {
+	comp, err := s.GetCompetition(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
+	if comp == nil {
+		return &FullState{CompetitionID: compID, Rooms: []RoomView{}, ScheduleErrors: []wcif.Mismatch{}, GeneratedAt: iso(now())}, nil
+	}
 	var mism []wcif.Mismatch
-	if raw := meta["schedule_errors"]; raw != "" {
+	if raw := comp.ScheduleErrorsRaw; raw != "" {
 		_ = json.Unmarshal([]byte(raw), &mism)
 	}
 	if mism == nil {
 		mism = []wcif.Mismatch{}
 	}
-	rooms, err := s.ListRooms(ctx)
+	rooms, err := s.ListRooms(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
 	views := make([]RoomView, 0, len(rooms))
 	for _, r := range rooms {
-		v, err := RoomViewOf(ctx, s, r.ID, lookahead)
+		v, err := RoomViewOf(ctx, s, compID, r.ID, lookahead)
 		if err != nil {
 			return nil, err
 		}
@@ -412,7 +419,7 @@ func FullStateOf(ctx context.Context, s store.Store, lookahead int) (*FullState,
 		}
 	}
 	return &FullState{
-		CompetitionID: meta["competition_id"], Timezone: meta["timezone"],
+		CompetitionID: comp.ID, Timezone: comp.Timezone,
 		ScheduleErrors: mism, GeneratedAt: iso(now()), Rooms: views,
 	}, nil
 }

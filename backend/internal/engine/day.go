@@ -29,8 +29,8 @@ var (
 	ErrNoDayMarks      = errors.New("this stage has no end/start-of-day mark yet")
 )
 
-func loadLoc(meta map[string]string) *time.Location {
-	loc, err := time.LoadLocation(meta["timezone"])
+func loadLoc(tz string) *time.Location {
+	loc, err := time.LoadLocation(tz)
 	if err != nil || loc == nil {
 		return time.UTC
 	}
@@ -45,58 +45,66 @@ func sameLocalDate(a, b time.Time, loc *time.Location) bool {
 
 // dayNumberOf is the 1-based competition day (venue-local calendar date) `t`
 // falls on, using the same numbering the end-of-competition report uses.
-func dayNumberOf(ctx context.Context, s store.Store, t time.Time) (int, error) {
-	meta, err := s.Meta(ctx)
+func dayNumberOf(ctx context.Context, s store.Store, compID string, t time.Time) (int, error) {
+	comp, err := s.GetCompetition(ctx, compID)
 	if err != nil {
 		return 0, err
 	}
-	rows, err := s.AllActivities(ctx)
+	rows, err := s.AllActivities(ctx, compID)
 	if err != nil {
 		return 0, err
 	}
-	return dayIndexer(rows, loadLoc(meta))(t), nil
+	tz := ""
+	if comp != nil {
+		tz = comp.Timezone
+	}
+	return dayIndexer(rows, loadLoc(tz))(t), nil
 }
 
 // autoEndDayIfLast marks the room's day ended the moment `closed` (the
 // activity Finish just closed out) is the last round scheduled for its
 // calendar day -- i.e. NextPending is empty or falls on a different day.
 // A no-op if the day is already marked ended.
-func autoEndDayIfLast(ctx context.Context, tx store.Store, roomID int64, closed store.Activity, at time.Time) error {
-	next, err := tx.NextPending(ctx, roomID)
+func autoEndDayIfLast(ctx context.Context, tx store.Store, compID string, roomID int64, closed store.Activity, at time.Time) error {
+	next, err := tx.NextPending(ctx, compID, roomID)
 	if err != nil {
 		return err
 	}
 	if next != nil {
-		meta, err := tx.Meta(ctx)
+		comp, err := tx.GetCompetition(ctx, compID)
 		if err != nil {
 			return err
 		}
-		if sameLocalDate(closed.ScheduledStart, next.ScheduledStart, loadLoc(meta)) {
+		tz := ""
+		if comp != nil {
+			tz = comp.Timezone
+		}
+		if sameLocalDate(closed.ScheduledStart, next.ScheduledStart, loadLoc(tz)) {
 			return nil // more rounds today
 		}
 	}
-	marks, err := tx.DayMarksForRoom(ctx, roomID)
+	marks, err := tx.DayMarksForRoom(ctx, compID, roomID)
 	if err != nil {
 		return err
 	}
 	if dayEnded(marks) {
 		return nil
 	}
-	return tx.AddDayMark(ctx, roomID, "day_end", at)
+	return tx.AddDayMark(ctx, compID, roomID, "day_end", at)
 }
 
 // autoStartDayIfEnded clears a room's day-ended mark the moment it picks a
 // round back up via Advance, regardless of which calendar day that round
 // falls on -- resuming IS the "start of day" event, whenever it happens.
-func autoStartDayIfEnded(ctx context.Context, tx store.Store, roomID int64, at time.Time) error {
-	marks, err := tx.DayMarksForRoom(ctx, roomID)
+func autoStartDayIfEnded(ctx context.Context, tx store.Store, compID string, roomID int64, at time.Time) error {
+	marks, err := tx.DayMarksForRoom(ctx, compID, roomID)
 	if err != nil {
 		return err
 	}
 	if !dayEnded(marks) {
 		return nil
 	}
-	return tx.AddDayMark(ctx, roomID, "day_start", at)
+	return tx.AddDayMark(ctx, compID, roomID, "day_start", at)
 }
 
 type DayMarkResult struct {
@@ -114,20 +122,20 @@ func dayEnded(marks []store.DayMark) bool {
 
 // RoomDayEnded reports whether the last thing anyone did on this room was
 // end a day with no day_start since.
-func RoomDayEnded(ctx context.Context, s store.Store, roomID int64) (bool, error) {
-	marks, err := s.DayMarksForRoom(ctx, roomID)
+func RoomDayEnded(ctx context.Context, s store.Store, compID string, roomID int64) (bool, error) {
+	marks, err := s.DayMarksForRoom(ctx, compID, roomID)
 	if err != nil {
 		return false, err
 	}
 	return dayEnded(marks), nil
 }
 
-func MarkDayEnd(ctx context.Context, s store.Store, roomID int64) (*DayMarkResult, error) {
-	return markDay(ctx, s, roomID, "day_end", true)
+func MarkDayEnd(ctx context.Context, s store.Store, compID string, roomID int64) (*DayMarkResult, error) {
+	return markDay(ctx, s, compID, roomID, "day_end", true)
 }
 
-func MarkDayStart(ctx context.Context, s store.Store, roomID int64) (*DayMarkResult, error) {
-	return markDay(ctx, s, roomID, "day_start", false)
+func MarkDayStart(ctx context.Context, s store.Store, compID string, roomID int64) (*DayMarkResult, error) {
+	return markDay(ctx, s, compID, roomID, "day_start", false)
 }
 
 // AdjustDayMark corrects the timestamp of a room's most recent day_end/
@@ -135,10 +143,10 @@ func MarkDayStart(ctx context.Context, s store.Store, roomID int64) (*DayMarkRes
 // Whichever mark is last -- an end or a start -- is the one adjusted; there's
 // no separate "which one did you mean", since only the last one is ever
 // user-visible (as DayEndedAt on the idle-room card) or worth correcting.
-func AdjustDayMark(ctx context.Context, s store.Store, roomID int64, at time.Time) (*DayMarkResult, error) {
+func AdjustDayMark(ctx context.Context, s store.Store, compID string, roomID int64, at time.Time) (*DayMarkResult, error) {
 	var res *DayMarkResult
 	err := s.WithTx(ctx, func(tx store.Store) error {
-		marks, err := tx.DayMarksForRoom(ctx, roomID)
+		marks, err := tx.DayMarksForRoom(ctx, compID, roomID)
 		if err != nil {
 			return err
 		}
@@ -155,10 +163,10 @@ func AdjustDayMark(ctx context.Context, s store.Store, roomID int64, at time.Tim
 	return res, err
 }
 
-func markDay(ctx context.Context, s store.Store, roomID int64, action string, wantEnded bool) (*DayMarkResult, error) {
+func markDay(ctx context.Context, s store.Store, compID string, roomID int64, action string, wantEnded bool) (*DayMarkResult, error) {
 	var res *DayMarkResult
 	err := s.WithTx(ctx, func(tx store.Store) error {
-		marks, err := tx.DayMarksForRoom(ctx, roomID)
+		marks, err := tx.DayMarksForRoom(ctx, compID, roomID)
 		if err != nil {
 			return err
 		}
@@ -169,7 +177,7 @@ func markDay(ctx context.Context, s store.Store, roomID int64, action string, wa
 			return ErrDayNotEnded
 		}
 		t := now()
-		if err := tx.AddDayMark(ctx, roomID, action, t); err != nil {
+		if err := tx.AddDayMark(ctx, compID, roomID, action, t); err != nil {
 			return err
 		}
 		res = &DayMarkResult{RoomID: roomID, Action: action, OccurredAt: iso(t)}

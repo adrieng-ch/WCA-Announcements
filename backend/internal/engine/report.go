@@ -185,17 +185,21 @@ func statsOf(vals []*float64) *Stats {
 
 // ScheduleReport builds the end-of-competition planned-vs-actual export.
 // Positive deltas mean LATE. Durations are in minutes.
-func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, error) {
+func ScheduleReport(ctx context.Context, s store.Store, compID string, at time.Time) (*Report, error) {
 	if at.IsZero() {
 		at = now()
 	}
-	meta, err := s.Meta(ctx)
+	comp, err := s.GetCompetition(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
-	loc := loadLoc(meta)
+	tz := ""
+	if comp != nil {
+		tz = comp.Timezone
+	}
+	loc := loadLoc(tz)
 
-	rows, err := s.AllActivities(ctx)
+	rows, err := s.AllActivities(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +253,7 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 		})
 	}
 
-	logRows, err := s.OperatorLog(ctx)
+	logRows, err := s.OperatorLog(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +274,7 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 	// Per-room day_end/day_start marks interleave into the same timeline --
 	// no activity of their own, so ActivityCode/Name are left blank; the
 	// action string alone is "day_end" / "day_start".
-	rooms, err := s.ListRooms(ctx)
+	rooms, err := s.ListRooms(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +282,7 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 	for _, r := range rooms {
 		roomName[r.ID] = r.Name
 	}
-	marks, err := s.AllDayMarks(ctx)
+	marks, err := s.AllDayMarks(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +328,7 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 	}
 
 	return &Report{
-		CompetitionID: meta["competition_id"], Timezone: meta["timezone"],
+		CompetitionID: compID, Timezone: tz,
 		GeneratedAt: iso(at), Complete: complete,
 		Rooms: roomSummaries(trackable, loc), Overall: overallSummary(trackable),
 		Activities: acts, OperatorLog: logs,
@@ -499,8 +503,8 @@ var reportCSVCols = []string{
 	"scheduled_start_utc", "actual_start_utc", "scheduled_end_utc", "actual_end_utc",
 }
 
-func ReportCSV(ctx context.Context, s store.Store, at time.Time) (string, error) {
-	rep, err := ScheduleReport(ctx, s, at)
+func ReportCSV(ctx context.Context, s store.Store, compID string, at time.Time) (string, error) {
+	rep, err := ScheduleReport(ctx, s, compID, at)
 	if err != nil {
 		return "", err
 	}
@@ -524,8 +528,8 @@ func ReportCSV(ctx context.Context, s store.Store, at time.Time) (string, error)
 	return b.String(), w.Error()
 }
 
-func LogCSV(ctx context.Context, s store.Store) (string, error) {
-	rep, err := ScheduleReport(ctx, s, time.Time{})
+func LogCSV(ctx context.Context, s store.Store, compID string) (string, error) {
+	rep, err := ScheduleReport(ctx, s, compID, time.Time{})
 	if err != nil {
 		return "", err
 	}

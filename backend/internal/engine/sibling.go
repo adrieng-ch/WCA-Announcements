@@ -11,15 +11,15 @@ import (
 // sync cluster and whether each is on the same round. Group-aware: it
 // compares round_code, so two stages on different groups of the same round
 // read as in sync. Purely a UI hint; nothing here gates advance().
-func siblingStatus(ctx context.Context, s store.Store, roomID int64) (*SiblingStatus, error) {
-	cur, err := s.CurrentActivity(ctx, roomID)
+func siblingStatus(ctx context.Context, s store.Store, compID string, roomID int64) (*SiblingStatus, error) {
+	cur, err := s.CurrentActivity(ctx, compID, roomID)
 	if err != nil {
 		return nil, err
 	}
 	basis := cur
 	basisKind := "current"
 	if basis == nil {
-		np, err := s.NextPending(ctx, roomID)
+		np, err := s.NextPending(ctx, compID, roomID)
 		if err != nil {
 			return nil, err
 		}
@@ -35,7 +35,7 @@ func siblingStatus(ctx context.Context, s store.Store, roomID int64) (*SiblingSt
 	}
 	myRound := *basis.RoundCode
 
-	sgID, ok, err := s.SyncGroupID(ctx, roomID, myRound)
+	sgID, ok, err := s.SyncGroupID(ctx, compID, roomID, myRound)
 	if err != nil {
 		return nil, err
 	}
@@ -43,14 +43,14 @@ func siblingStatus(ctx context.Context, s store.Store, roomID int64) (*SiblingSt
 		return &SiblingStatus{Basis: &bk, RoundCode: &myRound, Solo: true, InSync: true, Siblings: []SiblingDTO{}, WaitingOn: []string{}}, nil
 	}
 
-	others, err := s.OtherRoomsInSyncGroup(ctx, sgID, roomID)
+	others, err := s.OtherRoomsInSyncGroup(ctx, compID, sgID, roomID)
 	if err != nil {
 		return nil, err
 	}
 	siblings := make([]SiblingDTO, 0, len(others))
 	waiting := []string{}
 	for _, r := range others {
-		theirCur, err := s.CurrentActivity(ctx, r.ID)
+		theirCur, err := s.CurrentActivity(ctx, compID, r.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -70,7 +70,7 @@ func siblingStatus(ctx context.Context, s store.Store, roomID int64) (*SiblingSt
 	}, nil
 }
 
-// SiblingStatus is the exported read-only wrapper.
-func SiblingStatusOf(ctx context.Context, s store.Store, roomID int64) (*SiblingStatus, error) {
-	return siblingStatus(ctx, s, roomID)
+// SiblingStatusOf is the exported read-only wrapper.
+func SiblingStatusOf(ctx context.Context, s store.Store, compID string, roomID int64) (*SiblingStatus, error) {
+	return siblingStatus(ctx, s, compID, roomID)
 }

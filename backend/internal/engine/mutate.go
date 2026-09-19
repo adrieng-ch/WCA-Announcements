@@ -22,10 +22,10 @@ type AdjustResult struct {
 // finished activity (e.g. the organizer clicked Advance a few minutes after
 // the round really began). start is required; end only for a finished
 // activity, and must not precede start.
-func AdjustTimes(ctx context.Context, s store.Store, id int64, start, end *time.Time) (*AdjustResult, error) {
+func AdjustTimes(ctx context.Context, s store.Store, compID string, id int64, start, end *time.Time) (*AdjustResult, error) {
 	var res *AdjustResult
 	err := s.WithTx(ctx, func(tx store.Store) error {
-		a, err := tx.ActivityByID(ctx, id)
+		a, err := tx.ActivityByID(ctx, compID, id)
 		if err != nil {
 			return err
 		}
@@ -44,10 +44,10 @@ func AdjustTimes(ctx context.Context, s store.Store, id int64, start, end *time.
 		if end != nil && end.Before(*start) {
 			return fmt.Errorf("%w: end is before start", ErrCannotAdjust)
 		}
-		if err := tx.SetActualTimes(ctx, id, start, end); err != nil {
+		if err := tx.SetActualTimes(ctx, compID, id, start, end); err != nil {
 			return err
 		}
-		if err := tx.AddAnnouncement(ctx, a.RoomID, id, "adjust", now()); err != nil {
+		if err := tx.AddAnnouncement(ctx, compID, a.RoomID, id, "adjust", now()); err != nil {
 			return err
 		}
 		res = &AdjustResult{ActivityID: id, ActualStartUTC: isop(start), ActualEndUTC: isop(end)}
@@ -69,19 +69,19 @@ type TimerResult struct {
 }
 
 // StartTimer starts (or restarts) the countdown on a room's current activity.
-func StartTimer(ctx context.Context, s store.Store, roomID int64, expected *int64) (*TimerResult, error) {
-	return setTimer(ctx, s, roomID, expected, "timer_start", true)
+func StartTimer(ctx context.Context, s store.Store, compID string, roomID int64, expected *int64) (*TimerResult, error) {
+	return setTimer(ctx, s, compID, roomID, expected, "timer_start", true)
 }
 
 // ClearTimer cancels a running countdown.
-func ClearTimer(ctx context.Context, s store.Store, roomID int64, expected *int64) (*TimerResult, error) {
-	return setTimer(ctx, s, roomID, expected, "timer_clear", false)
+func ClearTimer(ctx context.Context, s store.Store, compID string, roomID int64, expected *int64) (*TimerResult, error) {
+	return setTimer(ctx, s, compID, roomID, expected, "timer_clear", false)
 }
 
-func setTimer(ctx context.Context, s store.Store, roomID int64, expected *int64, action string, start bool) (*TimerResult, error) {
+func setTimer(ctx context.Context, s store.Store, compID string, roomID int64, expected *int64, action string, start bool) (*TimerResult, error) {
 	var res *TimerResult
 	err := s.WithTx(ctx, func(tx store.Store) error {
-		cur, err := tx.CurrentActivity(ctx, roomID)
+		cur, err := tx.CurrentActivity(ctx, compID, roomID)
 		if err != nil {
 			return err
 		}
@@ -96,10 +96,10 @@ func setTimer(ctx context.Context, s store.Store, roomID int64, expected *int64,
 		if start {
 			at = &t
 		}
-		if err := tx.SetTimerStart(ctx, cur.ID, at); err != nil {
+		if err := tx.SetTimerStart(ctx, compID, cur.ID, at); err != nil {
 			return err
 		}
-		if err := tx.AddAnnouncement(ctx, roomID, cur.ID, action, t); err != nil {
+		if err := tx.AddAnnouncement(ctx, compID, roomID, cur.ID, action, t); err != nil {
 			return err
 		}
 		res = &TimerResult{RoomID: roomID, ActivityID: cur.ID, TimerStartedAt: isop(at)}
@@ -121,8 +121,12 @@ type ReconcileResult struct {
 
 // Reconcile applies a delegate's mid-competition schedule edits (reordered
 // rounds, added/removed groups or rounds) without wiping actual-time state.
-// It must be the SAME competition that is currently loaded.
-func Reconcile(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath string) (*ReconcileResult, error) {
+// It must be the SAME competition that is already loaded under compID.
+func Reconcile(ctx context.Context, s store.Store, compID string, ing *wcif.Ingested, wcifPath string) (*ReconcileResult, error) {
+	if ing.CompetitionID != compID {
+		return nil, fmt.Errorf("%w (loaded %q, got %q -- use setup instead)",
+			ErrDifferentCompetition, compID, ing.CompetitionID)
+	}
 	groups, mismatches := wcif.BuildSyncGroups(ing)
 	if mismatches == nil {
 		mismatches = []wcif.Mismatch{}
@@ -136,16 +140,15 @@ func Reconcile(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath 
 
 	res := &ReconcileResult{ScheduleErrors: mismatches}
 	err := s.WithTx(ctx, func(tx store.Store) error {
-		meta, err := tx.Meta(ctx)
+		comp, err := tx.GetCompetition(ctx, compID)
 		if err != nil {
 			return err
 		}
-		if meta["competition_id"] != ing.CompetitionID {
-			return fmt.Errorf("%w (loaded %q, got %q -- use Change competition instead)",
-				ErrDifferentCompetition, meta["competition_id"], ing.CompetitionID)
+		if comp == nil {
+			return ErrCompetitionNotLoaded
 		}
 
-		rooms, err := tx.ListRooms(ctx)
+		rooms, err := tx.ListRooms(ctx, compID)
 		if err != nil {
 			return err
 		}
@@ -153,7 +156,7 @@ func Reconcile(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath 
 		for _, r := range rooms {
 			haveRoom[r.ID] = true
 		}
-		existing, err := tx.AllActivities(ctx)
+		existing, err := tx.AllActivities(ctx, compID)
 		if err != nil {
 			return err
 		}
@@ -169,7 +172,7 @@ func Reconcile(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath 
 		newActs := map[int64]flat{}
 		for _, room := range ing.Rooms {
 			if !haveRoom[room.RoomID] {
-				if err := tx.InsertRoom(ctx, store.Room{ID: room.RoomID, Name: room.RoomName}); err != nil {
+				if err := tx.InsertRoom(ctx, compID, store.Room{ID: room.RoomID, Name: room.RoomName}); err != nil {
 					return err
 				}
 				haveRoom[room.RoomID] = true
@@ -189,12 +192,12 @@ func Reconcile(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath 
 				Status: "pending",
 			}
 			if _, ok := haveAct[id]; ok {
-				if err := tx.UpdateActivitySchedule(ctx, sa); err != nil {
+				if err := tx.UpdateActivitySchedule(ctx, compID, sa); err != nil {
 					return err
 				}
 				res.Updated++
 			} else {
-				if err := tx.InsertActivity(ctx, sa); err != nil {
+				if err := tx.InsertActivity(ctx, compID, sa); err != nil {
 					return err
 				}
 				res.Added++
@@ -206,12 +209,12 @@ func Reconcile(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath 
 				continue
 			}
 			if old.Status == "pending" {
-				if err := tx.DeleteActivity(ctx, id); err != nil {
+				if err := tx.DeleteActivity(ctx, compID, id); err != nil {
 					return err
 				}
 				res.Removed++
 			} else {
-				if err := tx.SetInSchedule(ctx, id, false); err != nil {
+				if err := tx.SetInSchedule(ctx, compID, id, false); err != nil {
 					return err
 				}
 				res.Orphaned++
@@ -219,40 +222,41 @@ func Reconcile(ctx context.Context, s store.Store, ing *wcif.Ingested, wcifPath 
 		}
 
 		// sync groups + assignments are derived -- rebuild wholesale
-		if err := insertAssignments(ctx, tx, ing); err != nil {
+		if err := insertAssignments(ctx, tx, compID, ing); err != nil {
 			return err
 		}
-		if err := tx.ClearSyncGroups(ctx); err != nil {
+		if err := tx.ClearSyncGroups(ctx, compID); err != nil {
 			return err
 		}
 		for i, g := range groups {
 			sgID := int64(i + 1)
-			if err := tx.InsertSyncGroup(ctx, store.SyncGroup{ID: sgID, RoundCode: g.RoundCode, ScheduledStart: g.StartUTC}); err != nil {
+			if err := tx.InsertSyncGroup(ctx, compID, store.SyncGroup{ID: sgID, RoundCode: g.RoundCode, ScheduledStart: g.StartUTC}); err != nil {
 				return err
 			}
 			for _, m := range g.Members {
-				if err := tx.InsertSyncGroupRoom(ctx, sgID, m.RoomID); err != nil {
+				if err := tx.InsertSyncGroupRoom(ctx, compID, sgID, m.RoomID); err != nil {
 					return err
 				}
 			}
 		}
 
-		for k, v := range map[string]string{
-			"schedule_errors":     string(errsJSON),
-			"authorized_user_ids": string(opsJSON),
-			"timezone":            ing.Timezone,
-		} {
-			if err := tx.SetMeta(ctx, k, v); err != nil {
-				return err
-			}
+		if err := tx.UpsertCompetition(ctx, store.Competition{
+			ID: compID, Name: ing.Name, Timezone: ing.Timezone,
+			WCIFPath: wcifPathOr(wcifPath, comp.WCIFPath), ScheduleErrorsRaw: string(errsJSON), AuthorizedIDsRaw: string(opsJSON),
+		}); err != nil {
+			return err
 		}
-		if wcifPath != "" {
-			_ = tx.SetMeta(ctx, "wcif_path", wcifPath)
-		}
-		return tx.RederiveRoomPointers(ctx)
+		return tx.RederiveRoomPointers(ctx, compID)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return res, nil
+}
+
+func wcifPathOr(newPath, existing string) string {
+	if newPath != "" {
+		return newPath
+	}
+	return existing
 }

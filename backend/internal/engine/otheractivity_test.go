@@ -18,7 +18,10 @@ func newRoomWithLunch(t *testing.T) (*fakeStore, int64, int64, int64, int64) {
 	s := newFakeStore()
 	ctx := context.Background()
 	const roomID = int64(1)
-	if err := s.InsertRoom(ctx, store.Room{ID: roomID, Name: "Stage A"}); err != nil {
+	if err := s.UpsertCompetition(ctx, store.Competition{ID: testCompID, Name: testCompID, Timezone: "UTC"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InsertRoom(ctx, testCompID, store.Room{ID: roomID, Name: "Stage A"}); err != nil {
 		t.Fatal(err)
 	}
 	roundA := store.Activity{
@@ -37,7 +40,7 @@ func newRoomWithLunch(t *testing.T) (*fakeStore, int64, int64, int64, int64) {
 		Status: "pending",
 	}
 	for _, a := range []store.Activity{roundA, lunch, roundB} {
-		if err := s.InsertActivity(ctx, a); err != nil {
+		if err := s.InsertActivity(ctx, testCompID, a); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -49,7 +52,7 @@ func TestOtherActivityNeverBlocks(t *testing.T) {
 	ctx := context.Background()
 
 	// Not counted until it's a round: 2 rounds pending, not 3 activities.
-	_, pending, err := s.Counts(ctx, roomID)
+	_, pending, err := s.Counts(ctx, testCompID, roomID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +60,7 @@ func TestOtherActivityNeverBlocks(t *testing.T) {
 		t.Fatalf("want 2 pending rounds (lunch excluded), got %d", pending)
 	}
 
-	adv, err := Advance(ctx, s, roomID, nil)
+	adv, err := Advance(ctx, s, testCompID, roomID, nil)
 	if err != nil {
 		t.Fatalf("Advance: %v", err)
 	}
@@ -67,11 +70,11 @@ func TestOtherActivityNeverBlocks(t *testing.T) {
 
 	// Late start: round A actually began 30 minutes after its scheduled time.
 	late := ptime(t, "2026-01-10T10:30:00Z")
-	if _, err := AdjustTimes(ctx, s, roundAID, late, nil); err != nil {
+	if _, err := AdjustTimes(ctx, s, testCompID, roundAID, late, nil); err != nil {
 		t.Fatalf("AdjustTimes: %v", err)
 	}
 
-	view, err := RoomViewOf(ctx, s, roomID, 3)
+	view, err := RoomViewOf(ctx, s, testCompID, roomID, 3)
 	if err != nil {
 		t.Fatalf("RoomViewOf: %v", err)
 	}
@@ -90,10 +93,10 @@ func TestOtherActivityNeverBlocks(t *testing.T) {
 	}
 
 	// Advancing skips straight from round A to round B -- lunch is never current.
-	if _, err := Finish(ctx, s, roomID, nil); err != nil {
+	if _, err := Finish(ctx, s, testCompID, roomID, nil); err != nil {
 		t.Fatalf("Finish: %v", err)
 	}
-	adv2, err := Advance(ctx, s, roomID, nil)
+	adv2, err := Advance(ctx, s, testCompID, roomID, nil)
 	if err != nil {
 		t.Fatalf("Advance past lunch: %v", err)
 	}
@@ -102,7 +105,7 @@ func TestOtherActivityNeverBlocks(t *testing.T) {
 	}
 
 	// Once round B is current, lunch is behind us -- no longer "next".
-	view2, err := RoomViewOf(ctx, s, roomID, 3)
+	view2, err := RoomViewOf(ctx, s, testCompID, roomID, 3)
 	if err != nil {
 		t.Fatalf("RoomViewOf: %v", err)
 	}
@@ -111,7 +114,7 @@ func TestOtherActivityNeverBlocks(t *testing.T) {
 	}
 
 	// lunch itself never ran and never counts against completion.
-	rep, err := ScheduleReport(ctx, s, time.Time{})
+	rep, err := ScheduleReport(ctx, s, testCompID, time.Time{})
 	if err != nil {
 		t.Fatalf("ScheduleReport: %v", err)
 	}
@@ -130,7 +133,10 @@ func TestNextOtherIgnoresParallelTrackOverlap(t *testing.T) {
 	s := newFakeStore()
 	ctx := context.Background()
 	const roomID = int64(1)
-	if err := s.InsertRoom(ctx, store.Room{ID: roomID, Name: "Salle du rez"}); err != nil {
+	if err := s.UpsertCompetition(ctx, store.Competition{ID: testCompID, Name: testCompID, Timezone: "UTC"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InsertRoom(ctx, testCompID, store.Room{ID: roomID, Name: "Salle du rez"}); err != nil {
 		t.Fatal(err)
 	}
 	groupB := store.Activity{ // e.g. "5x5x5 Cube, Round 1, Group 2"
@@ -152,12 +158,12 @@ func TestNextOtherIgnoresParallelTrackOverlap(t *testing.T) {
 		Status: "pending",
 	}
 	for _, a := range []store.Activity{groupB, cubeSubmission, blindfoldedR1} {
-		if err := s.InsertActivity(ctx, a); err != nil {
+		if err := s.InsertActivity(ctx, testCompID, a); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	adv, err := Advance(ctx, s, roomID, nil)
+	adv, err := Advance(ctx, s, testCompID, roomID, nil)
 	if err != nil {
 		t.Fatalf("Advance: %v", err)
 	}
@@ -165,7 +171,7 @@ func TestNextOtherIgnoresParallelTrackOverlap(t *testing.T) {
 		t.Fatalf("want groupB current, got %d", adv.ActivityID)
 	}
 
-	view, err := RoomViewOf(ctx, s, roomID, 3)
+	view, err := RoomViewOf(ctx, s, testCompID, roomID, 3)
 	if err != nil {
 		t.Fatalf("RoomViewOf: %v", err)
 	}
@@ -185,10 +191,10 @@ func TestNextOtherDriftResetsAcrossDayBoundary(t *testing.T) {
 	s := newFakeStore()
 	ctx := context.Background()
 	const roomID = int64(1)
-	if err := s.InsertRoom(ctx, store.Room{ID: roomID, Name: "Stage A"}); err != nil {
+	if err := s.UpsertCompetition(ctx, store.Competition{ID: testCompID, Name: testCompID, Timezone: "UTC"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetMeta(ctx, "timezone", "UTC"); err != nil {
+	if err := s.InsertRoom(ctx, testCompID, store.Room{ID: roomID, Name: "Stage A"}); err != nil {
 		t.Fatal(err)
 	}
 	day1Round := store.Activity{
@@ -207,24 +213,24 @@ func TestNextOtherDriftResetsAcrossDayBoundary(t *testing.T) {
 		Status: "pending",
 	}
 	for _, a := range []store.Activity{day1Round, day2Checkin, day2Round} {
-		if err := s.InsertActivity(ctx, a); err != nil {
+		if err := s.InsertActivity(ctx, testCompID, a); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if _, err := Advance(ctx, s, roomID, nil); err != nil {
+	if _, err := Advance(ctx, s, testCompID, roomID, nil); err != nil {
 		t.Fatalf("Advance: %v", err)
 	}
 	// Day 1's round finished 45 minutes late.
-	if _, err := Finish(ctx, s, roomID, nil); err != nil {
+	if _, err := Finish(ctx, s, testCompID, roomID, nil); err != nil {
 		t.Fatalf("Finish: %v", err)
 	}
-	if _, err := AdjustTimes(ctx, s, day1Round.ID,
+	if _, err := AdjustTimes(ctx, s, testCompID, day1Round.ID,
 		ptime(t, "2026-01-10T10:00:00Z"), ptime(t, "2026-01-10T11:15:00Z")); err != nil {
 		t.Fatalf("AdjustTimes: %v", err)
 	}
 
-	view, err := RoomViewOf(ctx, s, roomID, 3)
+	view, err := RoomViewOf(ctx, s, testCompID, roomID, 3)
 	if err != nil {
 		t.Fatalf("RoomViewOf: %v", err)
 	}

@@ -14,38 +14,38 @@ func TestAdjustTimes(t *testing.T) {
 	ctx := context.Background()
 	a := int64(1)
 
-	first, _ := Advance(ctx, s, a, nil) // -> current, actual_start = now
+	first, _ := Advance(ctx, s, testCompID, a, nil) // -> current, actual_start = now
 
 	// pending activity -> refused
-	np, _ := s.NextPending(ctx, a)
-	if _, err := AdjustTimes(ctx, s, np.ID, ptime(t, "2026-01-10T08:31:00Z"), nil); !errors.Is(err, ErrCannotAdjust) {
+	np, _ := s.NextPending(ctx, testCompID, a)
+	if _, err := AdjustTimes(ctx, s, testCompID, np.ID, ptime(t, "2026-01-10T08:31:00Z"), nil); !errors.Is(err, ErrCannotAdjust) {
 		t.Fatalf("adjusting a pending activity should fail: %v", err)
 	}
 
 	// missing activity -> 404-ish
-	if _, err := AdjustTimes(ctx, s, 999999, ptime(t, "2026-01-10T08:00:00Z"), nil); !errors.Is(err, ErrActivityNotFound) {
+	if _, err := AdjustTimes(ctx, s, testCompID, 999999, ptime(t, "2026-01-10T08:00:00Z"), nil); !errors.Is(err, ErrActivityNotFound) {
 		t.Fatalf("want ErrActivityNotFound, got %v", err)
 	}
 
 	// current activity: correct the start
 	want := ptime(t, "2026-01-10T08:02:00Z")
-	if _, err := AdjustTimes(ctx, s, first.ActivityID, want, nil); err != nil {
+	if _, err := AdjustTimes(ctx, s, testCompID, first.ActivityID, want, nil); err != nil {
 		t.Fatalf("adjust current: %v", err)
 	}
-	got, _ := s.ActivityByID(ctx, first.ActivityID)
+	got, _ := s.ActivityByID(ctx, testCompID, first.ActivityID)
 	if got.ActualStart == nil || !got.ActualStart.Equal(*want) {
 		t.Fatalf("actual_start = %v, want %v", got.ActualStart, want)
 	}
 
 	// end before start on a finished activity -> refused
-	Advance(ctx, s, a, nil) // first is now done
-	if _, err := AdjustTimes(ctx, s, first.ActivityID,
+	Advance(ctx, s, testCompID, a, nil) // first is now done
+	if _, err := AdjustTimes(ctx, s, testCompID, first.ActivityID,
 		ptime(t, "2026-01-10T09:00:00Z"), ptime(t, "2026-01-10T08:00:00Z")); !errors.Is(err, ErrCannotAdjust) {
 		t.Fatalf("end<start should fail: %v", err)
 	}
 
 	// the adjust actions are in the operator log
-	rep, _ := ScheduleReport(ctx, s, time.Time{})
+	rep, _ := ScheduleReport(ctx, s, testCompID, time.Time{})
 	adjusts := 0
 	for _, e := range rep.OperatorLog {
 		if e.Action == "adjust" {
@@ -63,44 +63,44 @@ func TestTimer(t *testing.T) {
 	a := int64(1)
 
 	// no current activity -> refused
-	if _, err := StartTimer(ctx, s, a, nil); !errors.Is(err, ErrNoCurrentActivity) {
+	if _, err := StartTimer(ctx, s, testCompID, a, nil); !errors.Is(err, ErrNoCurrentActivity) {
 		t.Fatalf("starting a timer with nothing current should fail: %v", err)
 	}
 
-	adv, _ := Advance(ctx, s, a, nil)
-	res, err := StartTimer(ctx, s, a, nil)
+	adv, _ := Advance(ctx, s, testCompID, a, nil)
+	res, err := StartTimer(ctx, s, testCompID, a, nil)
 	if err != nil {
 		t.Fatalf("StartTimer: %v", err)
 	}
 	if res.ActivityID != adv.ActivityID || res.TimerStartedAt == nil {
 		t.Fatalf("want started timer on %d, got %+v", adv.ActivityID, res)
 	}
-	got, _ := s.ActivityByID(ctx, adv.ActivityID)
+	got, _ := s.ActivityByID(ctx, testCompID, adv.ActivityID)
 	if got.TimerStartedAt == nil {
 		t.Fatalf("timer_started_at not persisted")
 	}
 
 	// stale expected_current_id -> refused, same as advance/finish/revert
 	other := int64(999)
-	if _, err := StartTimer(ctx, s, a, &other); !errors.Is(err, ErrStaleView) {
+	if _, err := StartTimer(ctx, s, testCompID, a, &other); !errors.Is(err, ErrStaleView) {
 		t.Fatalf("want ErrStaleView, got %v", err)
 	}
 
-	cres, err := ClearTimer(ctx, s, a, nil)
+	cres, err := ClearTimer(ctx, s, testCompID, a, nil)
 	if err != nil {
 		t.Fatalf("ClearTimer: %v", err)
 	}
 	if cres.TimerStartedAt != nil {
 		t.Fatalf("ClearTimer should report a nil timer_started_at, got %v", *cres.TimerStartedAt)
 	}
-	got, _ = s.ActivityByID(ctx, adv.ActivityID)
+	got, _ = s.ActivityByID(ctx, testCompID, adv.ActivityID)
 	if got.TimerStartedAt != nil {
 		t.Fatalf("timer_started_at not cleared")
 	}
 
 	// advancing past the activity leaves no timer on the new current one
-	Advance(ctx, s, a, nil)
-	cur, _ := s.CurrentActivity(ctx, a)
+	Advance(ctx, s, testCompID, a, nil)
+	cur, _ := s.CurrentActivity(ctx, testCompID, a)
 	if cur.TimerStartedAt != nil {
 		t.Fatalf("new current activity should not inherit a timer")
 	}
@@ -111,10 +111,10 @@ func TestReconcile(t *testing.T) {
 	ctx := context.Background()
 	a := int64(1)
 
-	Advance(ctx, s, a, nil) // 333-r1-g1 -> done ... wait, current
-	Advance(ctx, s, a, nil) // g1 done, 333-r1-g3 (id 1003) current
+	Advance(ctx, s, testCompID, a, nil) // 333-r1-g1 -> done ... wait, current
+	Advance(ctx, s, testCompID, a, nil) // g1 done, 333-r1-g3 (id 1003) current
 
-	if cur, _ := s.CurrentActivity(ctx, a); cur == nil || cur.ID != 1003 {
+	if cur, _ := s.CurrentActivity(ctx, testCompID, a); cur == nil || cur.ID != 1003 {
 		t.Fatalf("expected 1003 current, got %v", cur)
 	}
 
@@ -138,7 +138,7 @@ func TestReconcile(t *testing.T) {
 		RoundCode: "333-r1", RoundName: "3x3x3 Cube, Round 1",
 	})
 
-	res, err := Reconcile(ctx, s, ing, "")
+	res, err := Reconcile(ctx, s, testCompID, ing, "")
 	if err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
@@ -147,24 +147,24 @@ func TestReconcile(t *testing.T) {
 	}
 
 	// The running round was orphaned but is still current.
-	if cur, _ := s.CurrentActivity(ctx, a); cur == nil || cur.ID != 1003 {
+	if cur, _ := s.CurrentActivity(ctx, testCompID, a); cur == nil || cur.ID != 1003 {
 		t.Fatalf("orphaned round should still be current, got %v", cur)
 	}
 	// New group is now the next pending on Stage A.
-	if np, _ := s.NextPending(ctx, a); np == nil || np.ID != 9001 {
+	if np, _ := s.NextPending(ctx, testCompID, a); np == nil || np.ID != 9001 {
 		t.Fatalf("next pending should be the new 9001, got %v", np)
 	}
 	// The deleted pending activity is gone.
-	if got, _ := s.ActivityByID(ctx, 1012); got != nil {
+	if got, _ := s.ActivityByID(ctx, testCompID, 1012); got != nil {
 		t.Fatalf("1012 should have been deleted")
 	}
 	// Counts exclude the orphaned round; done=1 (g1), pending = 9001 + 444-r1-g1.
-	done, pending, _ := s.Counts(ctx, a)
+	done, pending, _ := s.Counts(ctx, testCompID, a)
 	if done != 1 || pending != 2 {
 		t.Fatalf("counts = %d done / %d pending, want 1 / 2", done, pending)
 	}
 	// The orphaned round is still in the report (it ran).
-	rep, _ := ScheduleReport(ctx, s, time.Time{})
+	rep, _ := ScheduleReport(ctx, s, testCompID, time.Time{})
 	found := false
 	for _, act := range rep.Activities {
 		if act.ActivityCode == "333-r1-g3" {
@@ -178,7 +178,7 @@ func TestReconcile(t *testing.T) {
 	// Wrong competition is rejected.
 	other := loadFixture(t)
 	other.CompetitionID = "SomethingElse2027"
-	if _, err := Reconcile(ctx, s, other, ""); !errors.Is(err, ErrDifferentCompetition) {
+	if _, err := Reconcile(ctx, s, testCompID, other, ""); !errors.Is(err, ErrDifferentCompetition) {
 		t.Fatalf("want ErrDifferentCompetition, got %v", err)
 	}
 }
@@ -188,8 +188,8 @@ func TestAssignmentsOnDisplay(t *testing.T) {
 	ctx := context.Background()
 
 	// Stage A's first group (333-r1-g1, id 1002) has the fixture assignments.
-	Advance(ctx, s, 1, nil)
-	v, err := RoomViewOf(ctx, s, 1, 3)
+	Advance(ctx, s, testCompID, 1, nil)
+	v, err := RoomViewOf(ctx, s, testCompID, 1, 3)
 	if err != nil {
 		t.Fatalf("room view: %v", err)
 	}
@@ -215,8 +215,8 @@ func TestAssignmentsOnDisplay(t *testing.T) {
 	}
 
 	// A group with no assignments -> nil.
-	Advance(ctx, s, 1, nil) // -> 333-r1-g3 (id 1003, only Cody's scrambler assignment)
-	v, _ = RoomViewOf(ctx, s, 1, 3)
+	Advance(ctx, s, testCompID, 1, nil) // -> 333-r1-g3 (id 1003, only Cody's scrambler assignment)
+	v, _ = RoomViewOf(ctx, s, testCompID, 1, 3)
 	if v.Assignments == nil || len(v.Assignments.Scramblers) != 1 || v.Assignments.Scramblers[0].Name != "Cody Competitor" {
 		t.Fatalf("group 1003 should have one scrambler (Cody): %+v", v.Assignments)
 	}
@@ -225,10 +225,10 @@ func TestAssignmentsOnDisplay(t *testing.T) {
 	}
 
 	// reconcile keeps assignments.
-	if _, err := Reconcile(ctx, s, loadFixture(t), ""); err != nil {
+	if _, err := Reconcile(ctx, s, testCompID, loadFixture(t), ""); err != nil {
 		t.Fatalf("reconcile: %v", err)
 	}
-	rows, _ := s.AssignmentsForActivity(ctx, 1002)
+	rows, _ := s.AssignmentsForActivity(ctx, testCompID, 1002)
 	if len(rows) != 4 { // Alex+Cody competitor, Blake runner+scrambler
 		t.Fatalf("after reconcile, activity 1002 has %d assignments, want 4", len(rows))
 	}

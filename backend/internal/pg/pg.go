@@ -42,7 +42,7 @@ func New(ctx context.Context, dsn string) (*Store, error) {
 func (s *Store) Close() { s.pool.Close() }
 
 // Migrate applies every embedded migration in order. Migrations use
-// CREATE TABLE IF NOT EXISTS so re-running is safe.
+// CREATE TABLE IF NOT EXISTS / ADD COLUMN IF NOT EXISTS so re-running is safe.
 func (s *Store) Migrate(ctx context.Context) error {
 	names, err := fs.Glob(migrationsFS, "migrations/*.sql")
 	if err != nil {
@@ -83,8 +83,15 @@ func str(p *string) string {
 	return *p
 }
 
-func toRoom(r db.Room) store.Room {
-	return store.Room{ID: r.ID, Name: r.Name, Color: str(r.Color), CurrentActivityID: r.CurrentActivityID}
+func strp(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func toRoom(id int64, name string, color *string, cur *int64) store.Room {
+	return store.Room{ID: id, Name: name, Color: str(color), CurrentActivityID: cur}
 }
 
 func toActivity(a db.Activity, roomName string) store.Activity {
@@ -93,6 +100,14 @@ func toActivity(a db.Activity, roomName string) store.Activity {
 		IsRound: a.IsRound, RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: a.RoundName,
 		ScheduledStart: a.ScheduledStart, ScheduledEnd: a.ScheduledEnd, Status: a.Status,
 		ActualStart: a.ActualStart, ActualEnd: a.ActualEnd, TimerStartedAt: a.TimerStartedAt,
+	}
+}
+
+func toCompetition(c db.Competition) store.Competition {
+	return store.Competition{
+		ID: c.ID, Name: c.Name, Timezone: c.Timezone, WCIFPath: str(c.WcifPath),
+		ScheduleErrorsRaw: c.ScheduleErrors, AuthorizedIDsRaw: c.AuthorizedUserIds,
+		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
 
@@ -106,78 +121,98 @@ func nilIfNoRows[T any](v T, err error) (*T, error) {
 	return &v, nil
 }
 
+// ---- competitions ----
+
+func (s *Store) UpsertCompetition(ctx context.Context, c store.Competition) error {
+	return s.q.UpsertCompetition(ctx, db.UpsertCompetitionParams{
+		ID: c.ID, Name: c.Name, Timezone: c.Timezone, WcifPath: strp(c.WCIFPath),
+		ScheduleErrors: c.ScheduleErrorsRaw, AuthorizedUserIds: c.AuthorizedIDsRaw,
+	})
+}
+
+func (s *Store) GetCompetition(ctx context.Context, id string) (*store.Competition, error) {
+	c, err := s.q.GetCompetition(ctx, id)
+	p, err := nilIfNoRows(c, err)
+	if p == nil || err != nil {
+		return nil, err
+	}
+	v := toCompetition(*p)
+	return &v, nil
+}
+
+func (s *Store) ListCompetitions(ctx context.Context) ([]store.CompetitionSummary, error) {
+	rows, err := s.q.ListCompetitions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.CompetitionSummary, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, store.CompetitionSummary{
+			ID: r.ID, Name: r.Name, Timezone: r.Timezone, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+			RoomCount: int(r.RoomCount), OpenCount: int(r.OpenCount),
+		})
+	}
+	return out, nil
+}
+
+func (s *Store) ResetCompetition(ctx context.Context, id string) error {
+	return s.q.ResetCompetition(ctx, id)
+}
+
 // ---- seeding ----
 
-func (s *Store) Reset(ctx context.Context) error { return s.q.Reset(ctx) }
-
-func (s *Store) InsertRoom(ctx context.Context, r store.Room) error {
+func (s *Store) InsertRoom(ctx context.Context, compID string, r store.Room) error {
 	var color *string
 	if r.Color != "" {
 		color = &r.Color
 	}
-	return s.q.InsertRoom(ctx, db.InsertRoomParams{ID: r.ID, Name: r.Name, Color: color})
+	return s.q.InsertRoom(ctx, db.InsertRoomParams{CompetitionID: compID, ID: r.ID, Name: r.Name, Color: color})
 }
 
-func (s *Store) InsertActivity(ctx context.Context, a store.Activity) error {
+func (s *Store) InsertActivity(ctx context.Context, compID string, a store.Activity) error {
 	return s.q.InsertActivity(ctx, db.InsertActivityParams{
-		ID: a.ID, RoomID: a.RoomID, ActivityCode: a.ActivityCode, Name: a.Name, IsRound: a.IsRound,
+		CompetitionID: compID, ID: a.ID, RoomID: a.RoomID, ActivityCode: a.ActivityCode, Name: a.Name, IsRound: a.IsRound,
 		RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: a.RoundName,
 		ScheduledStart: a.ScheduledStart, ScheduledEnd: a.ScheduledEnd,
 	})
 }
 
-func (s *Store) InsertSyncGroup(ctx context.Context, g store.SyncGroup) error {
+func (s *Store) InsertSyncGroup(ctx context.Context, compID string, g store.SyncGroup) error {
 	return s.q.InsertSyncGroup(ctx, db.InsertSyncGroupParams{
-		ID: g.ID, RoundCode: g.RoundCode, ScheduledStart: g.ScheduledStart,
+		CompetitionID: compID, ID: g.ID, RoundCode: g.RoundCode, ScheduledStart: g.ScheduledStart,
 	})
 }
 
-func (s *Store) InsertSyncGroupRoom(ctx context.Context, sgID, roomID int64) error {
-	return s.q.InsertSyncGroupRoom(ctx, db.InsertSyncGroupRoomParams{SyncGroupID: sgID, RoomID: roomID})
-}
-
-func (s *Store) SetMeta(ctx context.Context, k, v string) error {
-	return s.q.SetMeta(ctx, db.SetMetaParams{Key: k, Value: v})
+func (s *Store) InsertSyncGroupRoom(ctx context.Context, compID string, sgID, roomID int64) error {
+	return s.q.InsertSyncGroupRoom(ctx, db.InsertSyncGroupRoomParams{CompetitionID: compID, SyncGroupID: sgID, RoomID: roomID})
 }
 
 // ---- reads ----
 
-func (s *Store) Meta(ctx context.Context) (map[string]string, error) {
-	rows, err := s.q.ListMeta(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]string, len(rows))
-	for _, m := range rows {
-		out[m.Key] = m.Value
-	}
-	return out, nil
-}
-
-func (s *Store) ListRooms(ctx context.Context) ([]store.Room, error) {
-	rows, err := s.q.ListRooms(ctx)
+func (s *Store) ListRooms(ctx context.Context, compID string) ([]store.Room, error) {
+	rows, err := s.q.ListRooms(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]store.Room, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, toRoom(r))
+		out = append(out, toRoom(r.ID, r.Name, r.Color, r.CurrentActivityID))
 	}
 	return out, nil
 }
 
-func (s *Store) GetRoom(ctx context.Context, id int64) (*store.Room, error) {
-	r, err := s.q.GetRoom(ctx, id)
+func (s *Store) GetRoom(ctx context.Context, compID string, id int64) (*store.Room, error) {
+	r, err := s.q.GetRoom(ctx, db.GetRoomParams{CompetitionID: compID, ID: id})
 	p, err := nilIfNoRows(r, err)
 	if p == nil || err != nil {
 		return nil, err
 	}
-	v := toRoom(*p)
+	v := toRoom(p.ID, p.Name, p.Color, p.CurrentActivityID)
 	return &v, nil
 }
 
-func (s *Store) ActivityByID(ctx context.Context, id int64) (*store.Activity, error) {
-	a, err := s.q.GetActivity(ctx, id)
+func (s *Store) ActivityByID(ctx context.Context, compID string, id int64) (*store.Activity, error) {
+	a, err := s.q.GetActivity(ctx, db.GetActivityParams{CompetitionID: compID, ID: id})
 	p, err := nilIfNoRows(a, err)
 	if p == nil || err != nil {
 		return nil, err
@@ -186,8 +221,8 @@ func (s *Store) ActivityByID(ctx context.Context, id int64) (*store.Activity, er
 	return &v, nil
 }
 
-func (s *Store) CurrentActivity(ctx context.Context, roomID int64) (*store.Activity, error) {
-	a, err := s.q.CurrentActivity(ctx, roomID)
+func (s *Store) CurrentActivity(ctx context.Context, compID string, roomID int64) (*store.Activity, error) {
+	a, err := s.q.CurrentActivity(ctx, db.CurrentActivityParams{CompetitionID: compID, RoomID: roomID})
 	p, err := nilIfNoRows(a, err)
 	if p == nil || err != nil {
 		return nil, err
@@ -196,8 +231,8 @@ func (s *Store) CurrentActivity(ctx context.Context, roomID int64) (*store.Activ
 	return &v, nil
 }
 
-func (s *Store) NextPending(ctx context.Context, roomID int64) (*store.Activity, error) {
-	a, err := s.q.NextPending(ctx, roomID)
+func (s *Store) NextPending(ctx context.Context, compID string, roomID int64) (*store.Activity, error) {
+	a, err := s.q.NextPending(ctx, db.NextPendingParams{CompetitionID: compID, RoomID: roomID})
 	p, err := nilIfNoRows(a, err)
 	if p == nil || err != nil {
 		return nil, err
@@ -206,8 +241,8 @@ func (s *Store) NextPending(ctx context.Context, roomID int64) (*store.Activity,
 	return &v, nil
 }
 
-func (s *Store) NextUp(ctx context.Context, roomID int64, limit int) ([]store.Activity, error) {
-	rows, err := s.q.NextUp(ctx, db.NextUpParams{RoomID: roomID, Limit: int32(limit)})
+func (s *Store) NextUp(ctx context.Context, compID string, roomID int64, limit int) ([]store.Activity, error) {
+	rows, err := s.q.NextUp(ctx, db.NextUpParams{CompetitionID: compID, RoomID: roomID, Limit: int32(limit)})
 	if err != nil {
 		return nil, err
 	}
@@ -218,8 +253,8 @@ func (s *Store) NextUp(ctx context.Context, roomID int64, limit int) ([]store.Ac
 	return out, nil
 }
 
-func (s *Store) LatestDone(ctx context.Context, roomID int64) (*store.Activity, error) {
-	a, err := s.q.LatestDone(ctx, roomID)
+func (s *Store) LatestDone(ctx context.Context, compID string, roomID int64) (*store.Activity, error) {
+	a, err := s.q.LatestDone(ctx, db.LatestDoneParams{CompetitionID: compID, RoomID: roomID})
 	p, err := nilIfNoRows(a, err)
 	if p == nil || err != nil {
 		return nil, err
@@ -228,13 +263,13 @@ func (s *Store) LatestDone(ctx context.Context, roomID int64) (*store.Activity, 
 	return &v, nil
 }
 
-func (s *Store) Counts(ctx context.Context, roomID int64) (int, int, error) {
-	r, err := s.q.Counts(ctx, roomID)
+func (s *Store) Counts(ctx context.Context, compID string, roomID int64) (int, int, error) {
+	r, err := s.q.Counts(ctx, db.CountsParams{CompetitionID: compID, RoomID: roomID})
 	return int(r.Done), int(r.Pending), err
 }
 
-func (s *Store) NextOtherActivity(ctx context.Context, roomID int64, after time.Time) (*store.Activity, error) {
-	a, err := s.q.NextOtherActivity(ctx, db.NextOtherActivityParams{RoomID: roomID, ScheduledStart: after})
+func (s *Store) NextOtherActivity(ctx context.Context, compID string, roomID int64, after time.Time) (*store.Activity, error) {
+	a, err := s.q.NextOtherActivity(ctx, db.NextOtherActivityParams{CompetitionID: compID, RoomID: roomID, ScheduledStart: after})
 	p, err := nilIfNoRows(a, err)
 	if p == nil || err != nil {
 		return nil, err
@@ -243,9 +278,9 @@ func (s *Store) NextOtherActivity(ctx context.Context, roomID int64, after time.
 	return &v, nil
 }
 
-func (s *Store) OverlappingOtherActivities(ctx context.Context, roomID int64, start, end time.Time) ([]store.Activity, error) {
+func (s *Store) OverlappingOtherActivities(ctx context.Context, compID string, roomID int64, start, end time.Time) ([]store.Activity, error) {
 	rows, err := s.q.OverlappingOtherActivities(ctx, db.OverlappingOtherActivitiesParams{
-		RoomID: roomID, ScheduledStart: start, ScheduledEnd: end,
+		CompetitionID: compID, RoomID: roomID, ScheduledStart: start, ScheduledEnd: end,
 	})
 	if err != nil {
 		return nil, err
@@ -257,33 +292,33 @@ func (s *Store) OverlappingOtherActivities(ctx context.Context, roomID int64, st
 	return out, nil
 }
 
-func (s *Store) GroupActivityIDs(ctx context.Context, roomID int64, roundCode string) ([]int64, error) {
+func (s *Store) GroupActivityIDs(ctx context.Context, compID string, roomID int64, roundCode string) ([]int64, error) {
 	rc := roundCode
-	return s.q.GroupActivityIDs(ctx, db.GroupActivityIDsParams{RoomID: roomID, RoundCode: &rc})
+	return s.q.GroupActivityIDs(ctx, db.GroupActivityIDsParams{CompetitionID: compID, RoomID: roomID, RoundCode: &rc})
 }
 
-func (s *Store) SyncGroupID(ctx context.Context, roomID int64, roundCode string) (int64, bool, error) {
-	id, err := s.q.SyncGroupID(ctx, db.SyncGroupIDParams{RoundCode: roundCode, RoomID: roomID})
+func (s *Store) SyncGroupID(ctx context.Context, compID string, roomID int64, roundCode string) (int64, bool, error) {
+	id, err := s.q.SyncGroupID(ctx, db.SyncGroupIDParams{CompetitionID: compID, RoundCode: roundCode, RoomID: roomID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, nil
 	}
 	return id, err == nil, err
 }
 
-func (s *Store) OtherRoomsInSyncGroup(ctx context.Context, sgID, exclude int64) ([]store.Room, error) {
-	rows, err := s.q.OtherRoomsInSyncGroup(ctx, db.OtherRoomsInSyncGroupParams{SyncGroupID: sgID, RoomID: exclude})
+func (s *Store) OtherRoomsInSyncGroup(ctx context.Context, compID string, sgID, exclude int64) ([]store.Room, error) {
+	rows, err := s.q.OtherRoomsInSyncGroup(ctx, db.OtherRoomsInSyncGroupParams{CompetitionID: compID, SyncGroupID: sgID, RoomID: exclude})
 	if err != nil {
 		return nil, err
 	}
 	out := make([]store.Room, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, toRoom(r))
+		out = append(out, toRoom(r.ID, r.Name, r.Color, r.CurrentActivityID))
 	}
 	return out, nil
 }
 
-func (s *Store) LastAnnouncement(ctx context.Context, roomID int64) (*store.LastAction, error) {
-	r, err := s.q.LastAnnouncement(ctx, roomID)
+func (s *Store) LastAnnouncement(ctx context.Context, compID string, roomID int64) (*store.LastAction, error) {
+	r, err := s.q.LastAnnouncement(ctx, db.LastAnnouncementParams{CompetitionID: compID, RoomID: roomID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -293,8 +328,8 @@ func (s *Store) LastAnnouncement(ctx context.Context, roomID int64) (*store.Last
 	return &store.LastAction{Action: r.Action, ActivityID: r.ActivityID}, nil
 }
 
-func (s *Store) AllActivities(ctx context.Context) ([]store.Activity, error) {
-	rows, err := s.q.AllActivities(ctx)
+func (s *Store) AllActivities(ctx context.Context, compID string) ([]store.Activity, error) {
+	rows, err := s.q.AllActivities(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
@@ -305,8 +340,8 @@ func (s *Store) AllActivities(ctx context.Context) ([]store.Activity, error) {
 	return out, nil
 }
 
-func (s *Store) OperatorLog(ctx context.Context) ([]store.LogEntry, error) {
-	rows, err := s.q.OperatorLog(ctx)
+func (s *Store) OperatorLog(ctx context.Context, compID string) ([]store.LogEntry, error) {
+	rows, err := s.q.OperatorLog(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
@@ -322,75 +357,79 @@ func (s *Store) OperatorLog(ctx context.Context) ([]store.LogEntry, error) {
 
 // ---- writes ----
 
-func (s *Store) SetRoomPointer(ctx context.Context, roomID int64, activityID *int64) error {
-	return s.q.SetRoomPointer(ctx, db.SetRoomPointerParams{ID: roomID, CurrentActivityID: activityID})
+func (s *Store) SetRoomPointer(ctx context.Context, compID string, roomID int64, activityID *int64) error {
+	return s.q.SetRoomPointer(ctx, db.SetRoomPointerParams{CompetitionID: compID, ID: roomID, CurrentActivityID: activityID})
 }
 
-func (s *Store) MarkDone(ctx context.Context, id int64, end time.Time) error {
-	return s.q.MarkDone(ctx, db.MarkDoneParams{ID: id, ActualEnd: &end})
+func (s *Store) MarkDone(ctx context.Context, compID string, id int64, end time.Time) error {
+	return s.q.MarkDone(ctx, db.MarkDoneParams{CompetitionID: compID, ID: id, ActualEnd: &end})
 }
 
-func (s *Store) MarkCurrent(ctx context.Context, id int64, start time.Time) error {
-	return s.q.MarkCurrent(ctx, db.MarkCurrentParams{ID: id, ActualStart: &start})
+func (s *Store) MarkCurrent(ctx context.Context, compID string, id int64, start time.Time) error {
+	return s.q.MarkCurrent(ctx, db.MarkCurrentParams{CompetitionID: compID, ID: id, ActualStart: &start})
 }
 
-func (s *Store) RestoreCurrent(ctx context.Context, id int64) error {
-	return s.q.RestoreCurrent(ctx, id)
+func (s *Store) RestoreCurrent(ctx context.Context, compID string, id int64) error {
+	return s.q.RestoreCurrent(ctx, db.RestoreCurrentParams{CompetitionID: compID, ID: id})
 }
 
-func (s *Store) MarkPending(ctx context.Context, id int64) error { return s.q.MarkPending(ctx, id) }
+func (s *Store) MarkPending(ctx context.Context, compID string, id int64) error {
+	return s.q.MarkPending(ctx, db.MarkPendingParams{CompetitionID: compID, ID: id})
+}
 
-func (s *Store) AddAnnouncement(ctx context.Context, roomID, activityID int64, action string, at time.Time) error {
+func (s *Store) AddAnnouncement(ctx context.Context, compID string, roomID, activityID int64, action string, at time.Time) error {
 	return s.q.AddAnnouncement(ctx, db.AddAnnouncementParams{
-		RoomID: roomID, ActivityID: activityID, Action: action, OccurredAt: at,
+		CompetitionID: compID, RoomID: roomID, ActivityID: activityID, Action: action, OccurredAt: at,
 	})
 }
 
-func (s *Store) SetActualTimes(ctx context.Context, id int64, start, end *time.Time) error {
-	return s.q.SetActualTimes(ctx, db.SetActualTimesParams{ID: id, ActualStart: start, ActualEnd: end})
+func (s *Store) SetActualTimes(ctx context.Context, compID string, id int64, start, end *time.Time) error {
+	return s.q.SetActualTimes(ctx, db.SetActualTimesParams{CompetitionID: compID, ID: id, ActualStart: start, ActualEnd: end})
 }
 
-func (s *Store) SetTimerStart(ctx context.Context, id int64, at *time.Time) error {
-	return s.q.SetTimerStart(ctx, db.SetTimerStartParams{ID: id, TimerStartedAt: at})
+func (s *Store) SetTimerStart(ctx context.Context, compID string, id int64, at *time.Time) error {
+	return s.q.SetTimerStart(ctx, db.SetTimerStartParams{CompetitionID: compID, ID: id, TimerStartedAt: at})
 }
 
-func (s *Store) UpdateActivitySchedule(ctx context.Context, a store.Activity) error {
+func (s *Store) UpdateActivitySchedule(ctx context.Context, compID string, a store.Activity) error {
 	return s.q.UpdateActivitySchedule(ctx, db.UpdateActivityScheduleParams{
-		ID: a.ID, RoomID: a.RoomID, ActivityCode: a.ActivityCode, Name: a.Name, IsRound: a.IsRound,
+		CompetitionID: compID, ID: a.ID, RoomID: a.RoomID, ActivityCode: a.ActivityCode, Name: a.Name, IsRound: a.IsRound,
 		RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: a.RoundName,
 		ScheduledStart: a.ScheduledStart, ScheduledEnd: a.ScheduledEnd,
 	})
 }
 
-func (s *Store) SetInSchedule(ctx context.Context, id int64, v bool) error {
-	return s.q.SetInSchedule(ctx, id, v)
+func (s *Store) SetInSchedule(ctx context.Context, compID string, id int64, v bool) error {
+	return s.q.SetInSchedule(ctx, db.SetInScheduleParams{CompetitionID: compID, ID: id, InSchedule: v})
 }
 
-func (s *Store) DeleteActivity(ctx context.Context, id int64) error {
-	return s.q.DeleteActivity(ctx, id)
+func (s *Store) DeleteActivity(ctx context.Context, compID string, id int64) error {
+	return s.q.DeleteActivity(ctx, db.DeleteActivityParams{CompetitionID: compID, ID: id})
 }
 
-func (s *Store) ClearSyncGroups(ctx context.Context) error {
-	if err := s.q.ClearSyncGroups(ctx); err != nil { // sync_group_rooms first (FK)
+func (s *Store) ClearSyncGroups(ctx context.Context, compID string) error {
+	if err := s.q.ClearSyncGroups(ctx, compID); err != nil { // sync_group_rooms first (FK)
 		return err
 	}
-	return s.q.ClearSyncGroupsHead(ctx)
+	return s.q.ClearSyncGroupsHead(ctx, compID)
 }
 
-func (s *Store) RederiveRoomPointers(ctx context.Context) error {
-	return s.q.RederiveRoomPointers(ctx)
+func (s *Store) RederiveRoomPointers(ctx context.Context, compID string) error {
+	return s.q.RederiveRoomPointers(ctx, compID)
 }
 
-func (s *Store) InsertAssignment(ctx context.Context, a store.Assignment) error {
+func (s *Store) InsertAssignment(ctx context.Context, compID string, a store.Assignment) error {
 	return s.q.InsertAssignment(ctx, db.InsertAssignmentParams{
-		ActivityID: a.ActivityID, PersonName: a.PersonName, Role: a.Role, Station: a.Station,
+		CompetitionID: compID, ActivityID: a.ActivityID, PersonName: a.PersonName, Role: a.Role, Station: a.Station,
 	})
 }
 
-func (s *Store) ClearAssignments(ctx context.Context) error { return s.q.ClearAssignments(ctx) }
+func (s *Store) ClearAssignments(ctx context.Context, compID string) error {
+	return s.q.ClearAssignments(ctx, compID)
+}
 
-func (s *Store) AssignmentsForActivity(ctx context.Context, activityID int64) ([]store.Assignment, error) {
-	rows, err := s.q.AssignmentsForActivity(ctx, activityID)
+func (s *Store) AssignmentsForActivity(ctx context.Context, compID string, activityID int64) ([]store.Assignment, error) {
+	rows, err := s.q.AssignmentsForActivity(ctx, db.AssignmentsForActivityParams{CompetitionID: compID, ActivityID: activityID})
 	if err != nil {
 		return nil, err
 	}
@@ -403,16 +442,16 @@ func (s *Store) AssignmentsForActivity(ctx context.Context, activityID int64) ([
 	return out, nil
 }
 
-func (s *Store) AddDayMark(ctx context.Context, roomID int64, action string, at time.Time) error {
-	return s.q.AddDayMark(ctx, db.AddDayMarkParams{RoomID: roomID, Action: action, OccurredAt: at})
+func (s *Store) AddDayMark(ctx context.Context, compID string, roomID int64, action string, at time.Time) error {
+	return s.q.AddDayMark(ctx, db.AddDayMarkParams{CompetitionID: compID, RoomID: roomID, Action: action, OccurredAt: at})
 }
 
 func (s *Store) SetDayMarkTime(ctx context.Context, id int64, at time.Time) error {
 	return s.q.SetDayMarkTime(ctx, db.SetDayMarkTimeParams{ID: id, OccurredAt: at})
 }
 
-func (s *Store) DayMarksForRoom(ctx context.Context, roomID int64) ([]store.DayMark, error) {
-	rows, err := s.q.DayMarksForRoom(ctx, roomID)
+func (s *Store) DayMarksForRoom(ctx context.Context, compID string, roomID int64) ([]store.DayMark, error) {
+	rows, err := s.q.DayMarksForRoom(ctx, db.DayMarksForRoomParams{CompetitionID: compID, RoomID: roomID})
 	if err != nil {
 		return nil, err
 	}
@@ -423,8 +462,8 @@ func (s *Store) DayMarksForRoom(ctx context.Context, roomID int64) ([]store.DayM
 	return out, nil
 }
 
-func (s *Store) AllDayMarks(ctx context.Context) ([]store.DayMark, error) {
-	rows, err := s.q.AllDayMarks(ctx)
+func (s *Store) AllDayMarks(ctx context.Context, compID string) ([]store.DayMark, error) {
+	rows, err := s.q.AllDayMarks(ctx, compID)
 	if err != nil {
 		return nil, err
 	}

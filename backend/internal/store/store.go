@@ -4,12 +4,46 @@
 // interface, so it can be unit-tested with an in-memory fake and run in
 // production against Postgres (internal/pg). Domain types here are plain Go
 // with no driver dependency.
+//
+// Every table is scoped by competitionID (the WCA competition id, e.g.
+// "SwissNationals2026"): WCIF room/activity ids are only unique WITHIN one
+// competition's export, so almost every method takes competitionID as its
+// first real argument to stay tenant-safe when several competitions are
+// loaded at once.
 package store
 
 import (
 	"context"
 	"time"
 )
+
+// Competition is the anchor row every other table's competition_id
+// references -- one per WCA competition ever loaded, never wiped.
+type Competition struct {
+	ID                string
+	Name              string
+	Timezone          string
+	WCIFPath          string
+	ScheduleErrorsRaw string // JSON array, see wcif.Mismatch
+	AuthorizedIDsRaw  string // JSON array of WCA user ids
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+// CompetitionSummary is the lightweight row for the history/active listing.
+type CompetitionSummary struct {
+	ID        string
+	Name      string
+	Timezone  string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	RoomCount int
+	// OpenCount is how many in-schedule round activities are still
+	// pending/current. 0 means the competition has run to completion.
+	OpenCount int
+}
+
+func (c CompetitionSummary) Active() bool { return c.OpenCount > 0 }
 
 type Room struct {
 	ID                int64
@@ -78,60 +112,68 @@ type DayMark struct {
 type Store interface {
 	WithTx(ctx context.Context, fn func(Store) error) error
 
+	// ---- competitions ----
+	UpsertCompetition(ctx context.Context, c Competition) error
+	GetCompetition(ctx context.Context, competitionID string) (*Competition, error)
+	ListCompetitions(ctx context.Context) ([]CompetitionSummary, error)
+	// ResetCompetition deletes this competition and everything scoped to it
+	// (cascades), so it can be reseeded from scratch. Never touches other
+	// competitions.
+	ResetCompetition(ctx context.Context, competitionID string) error
+
 	// ---- seeding / competition swap ----
-	Reset(ctx context.Context) error
-	InsertRoom(ctx context.Context, r Room) error
-	InsertActivity(ctx context.Context, a Activity) error
-	InsertSyncGroup(ctx context.Context, g SyncGroup) error
-	InsertSyncGroupRoom(ctx context.Context, syncGroupID, roomID int64) error
-	InsertAssignment(ctx context.Context, a Assignment) error
-	ClearAssignments(ctx context.Context) error
-	SetMeta(ctx context.Context, key, value string) error
+	InsertRoom(ctx context.Context, competitionID string, r Room) error
+	InsertActivity(ctx context.Context, competitionID string, a Activity) error
+	InsertSyncGroup(ctx context.Context, competitionID string, g SyncGroup) error
+	InsertSyncGroupRoom(ctx context.Context, competitionID string, syncGroupID, roomID int64) error
+	InsertAssignment(ctx context.Context, competitionID string, a Assignment) error
+	ClearAssignments(ctx context.Context, competitionID string) error
 
 	// ---- reads ----
-	Meta(ctx context.Context) (map[string]string, error)
-	ListRooms(ctx context.Context) ([]Room, error)
-	GetRoom(ctx context.Context, id int64) (*Room, error)
-	ActivityByID(ctx context.Context, id int64) (*Activity, error)
-	CurrentActivity(ctx context.Context, roomID int64) (*Activity, error)
-	NextPending(ctx context.Context, roomID int64) (*Activity, error)
-	NextUp(ctx context.Context, roomID int64, limit int) ([]Activity, error)
-	LatestDone(ctx context.Context, roomID int64) (*Activity, error)
+	ListRooms(ctx context.Context, competitionID string) ([]Room, error)
+	GetRoom(ctx context.Context, competitionID string, id int64) (*Room, error)
+	ActivityByID(ctx context.Context, competitionID string, id int64) (*Activity, error)
+	CurrentActivity(ctx context.Context, competitionID string, roomID int64) (*Activity, error)
+	NextPending(ctx context.Context, competitionID string, roomID int64) (*Activity, error)
+	NextUp(ctx context.Context, competitionID string, roomID int64, limit int) ([]Activity, error)
+	LatestDone(ctx context.Context, competitionID string, roomID int64) (*Activity, error)
 	// NextOtherActivity is the next non-round logistics block (lunch,
 	// checkin, ...) at or after `after` -- display-only, never a pointer
 	// candidate. Nil if none.
-	NextOtherActivity(ctx context.Context, roomID int64, after time.Time) (*Activity, error)
+	NextOtherActivity(ctx context.Context, competitionID string, roomID int64, after time.Time) (*Activity, error)
 	// OverlappingOtherActivities are non-round logistics blocks running in
 	// PARALLEL with [start, end) -- a different event's prep happening
 	// alongside the current round, not a "next" gap.
-	OverlappingOtherActivities(ctx context.Context, roomID int64, start, end time.Time) ([]Activity, error)
-	Counts(ctx context.Context, roomID int64) (done, pending int, err error)
-	GroupActivityIDs(ctx context.Context, roomID int64, roundCode string) ([]int64, error)
-	SyncGroupID(ctx context.Context, roomID int64, roundCode string) (int64, bool, error)
-	OtherRoomsInSyncGroup(ctx context.Context, syncGroupID, excludeRoomID int64) ([]Room, error)
-	LastAnnouncement(ctx context.Context, roomID int64) (*LastAction, error)
-	AllActivities(ctx context.Context) ([]Activity, error) // ordered by room name, scheduled_start
-	OperatorLog(ctx context.Context) ([]LogEntry, error)
-	AssignmentsForActivity(ctx context.Context, activityID int64) ([]Assignment, error)
-	DayMarksForRoom(ctx context.Context, roomID int64) ([]DayMark, error) // ordered by occurred_at
-	AllDayMarks(ctx context.Context) ([]DayMark, error)                   // every room, for the report
+	OverlappingOtherActivities(ctx context.Context, competitionID string, roomID int64, start, end time.Time) ([]Activity, error)
+	Counts(ctx context.Context, competitionID string, roomID int64) (done, pending int, err error)
+	GroupActivityIDs(ctx context.Context, competitionID string, roomID int64, roundCode string) ([]int64, error)
+	SyncGroupID(ctx context.Context, competitionID string, roomID int64, roundCode string) (int64, bool, error)
+	OtherRoomsInSyncGroup(ctx context.Context, competitionID string, syncGroupID, excludeRoomID int64) ([]Room, error)
+	LastAnnouncement(ctx context.Context, competitionID string, roomID int64) (*LastAction, error)
+	AllActivities(ctx context.Context, competitionID string) ([]Activity, error) // ordered by room name, scheduled_start
+	OperatorLog(ctx context.Context, competitionID string) ([]LogEntry, error)
+	AssignmentsForActivity(ctx context.Context, competitionID string, activityID int64) ([]Assignment, error)
+	DayMarksForRoom(ctx context.Context, competitionID string, roomID int64) ([]DayMark, error) // ordered by occurred_at
+	AllDayMarks(ctx context.Context, competitionID string) ([]DayMark, error)                   // every room, for the report
 
 	// ---- writes ----
-	SetRoomPointer(ctx context.Context, roomID int64, activityID *int64) error
-	MarkDone(ctx context.Context, activityID int64, end time.Time) error
-	MarkCurrent(ctx context.Context, activityID int64, start time.Time) error
-	RestoreCurrent(ctx context.Context, activityID int64) error // status=current, actual_end=NULL
-	MarkPending(ctx context.Context, activityID int64) error    // status=pending, actual_start/end=NULL
-	AddAnnouncement(ctx context.Context, roomID, activityID int64, action string, at time.Time) error
-	SetActualTimes(ctx context.Context, activityID int64, start, end *time.Time) error
-	SetTimerStart(ctx context.Context, activityID int64, at *time.Time) error // nil clears it
-	AddDayMark(ctx context.Context, roomID int64, action string, at time.Time) error
+	SetRoomPointer(ctx context.Context, competitionID string, roomID int64, activityID *int64) error
+	MarkDone(ctx context.Context, competitionID string, activityID int64, end time.Time) error
+	MarkCurrent(ctx context.Context, competitionID string, activityID int64, start time.Time) error
+	RestoreCurrent(ctx context.Context, competitionID string, activityID int64) error // status=current, actual_end=NULL
+	MarkPending(ctx context.Context, competitionID string, activityID int64) error    // status=pending, actual_start/end=NULL
+	AddAnnouncement(ctx context.Context, competitionID string, roomID, activityID int64, action string, at time.Time) error
+	SetActualTimes(ctx context.Context, competitionID string, activityID int64, start, end *time.Time) error
+	SetTimerStart(ctx context.Context, competitionID string, activityID int64, at *time.Time) error // nil clears it
+	AddDayMark(ctx context.Context, competitionID string, roomID int64, action string, at time.Time) error
+	// SetDayMarkTime addresses the mark by its own globally-unique id, so no
+	// competitionID is needed here.
 	SetDayMarkTime(ctx context.Context, id int64, at time.Time) error
 
 	// ---- reconcile (mid-competition schedule edits) ----
-	UpdateActivitySchedule(ctx context.Context, a Activity) error // schedule fields only; keeps status/actuals; in_schedule -> true
-	SetInSchedule(ctx context.Context, activityID int64, v bool) error
-	DeleteActivity(ctx context.Context, activityID int64) error
-	ClearSyncGroups(ctx context.Context) error      // wipes sync_groups + sync_group_rooms
-	RederiveRoomPointers(ctx context.Context) error // rooms.current_activity_id <- the room's status='current' activity
+	UpdateActivitySchedule(ctx context.Context, competitionID string, a Activity) error // schedule fields only; keeps status/actuals; in_schedule -> true
+	SetInSchedule(ctx context.Context, competitionID string, activityID int64, v bool) error
+	DeleteActivity(ctx context.Context, competitionID string, activityID int64) error
+	ClearSyncGroups(ctx context.Context, competitionID string) error      // wipes sync_groups + sync_group_rooms
+	RederiveRoomPointers(ctx context.Context, competitionID string) error // rooms.current_activity_id <- the room's status='current' activity
 }

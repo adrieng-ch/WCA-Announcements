@@ -16,8 +16,14 @@ import type { Assignments as AssignmentData } from "@/lib/types";
 import { FMC_TIMER_MIN, useCountdown } from "@/lib/useCountdown";
 
 // TV / projector view for one stage. Dark, large type, one accent.
-export function StageDisplay({ roomId }: { roomId: number }) {
-  const { state, status } = useLiveState();
+export function StageDisplay({
+  compId,
+  roomId,
+}: {
+  compId: string;
+  roomId: number;
+}) {
+  const { state, status } = useLiveState(compId);
   const tz = state?.timezone ?? "UTC";
   const room = state?.rooms.find((r) => r.room_id === roomId);
 

@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useLiveState } from "@/lib/useLiveState";
 
-export function StageList() {
-  const { state, status } = useLiveState();
+export function StageList({ compId }: { compId: string }) {
+  const { state, status } = useLiveState(compId);
   const rooms = state?.rooms ?? [];
 
   return (
@@ -15,7 +15,7 @@ export function StageList() {
         </div>
       )}
       <h1 className="text-xl font-bold">
-        {state?.competition_id ?? "Live announcements"}
+        {state?.competition_id ?? compId}
       </h1>
       <p className="mt-1 text-sm text-neutral-500">
         {rooms.length
@@ -37,7 +37,7 @@ export function StageList() {
           return (
             <Link
               key={r.room_id}
-              href={`/display/${r.room_id}`}
+              href={`/${compId}/display/${r.room_id}`}
               className="flex items-center justify-between gap-3 rounded-xl border border-neutral-300 bg-white px-4 py-3.5 transition-colors hover:border-blue-500 dark:border-neutral-700 dark:bg-neutral-900"
             >
               <span>
@@ -58,10 +58,13 @@ export function StageList() {
       </div>
 
       <div className="mt-6 flex gap-4 text-sm">
-        <Link href="/admin" className="text-blue-600 dark:text-blue-400">
+        <Link
+          href={`/${compId}/admin`}
+          className="text-blue-600 dark:text-blue-400"
+        >
           Organizer console →
         </Link>
-        <Link href="/setup" className="text-blue-600 dark:text-blue-400">
+        <Link href="/" className="text-blue-600 dark:text-blue-400">
           Change competition
         </Link>
       </div>

@@ -8,12 +8,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"wcaannounce/internal/engine"
 )
 
-// hub fans the current full state out to every connected display. Each
-// subscriber has a small buffered channel; a slow client that fills its
-// buffer is dropped rather than blocking the broadcaster.
+// hub fans the current full state out to every connected display for ONE
+// competition. Each subscriber has a small buffered channel; a slow client
+// that fills its buffer is dropped rather than blocking the broadcaster.
 type hub struct {
 	mu     sync.Mutex
 	subs   map[chan []byte]struct{}
@@ -72,18 +74,48 @@ func (h *hub) close() {
 	}
 }
 
-// broadcastState computes and pushes fresh full state.
-func (s *Server) broadcastState(ctx context.Context) {
-	st, err := engine.FullStateOf(ctx, s.store, s.lookahead)
+// hubSet holds one hub per competition, created lazily -- several
+// competitions can be live at once, each with its own independent set of SSE
+// subscribers.
+type hubSet struct {
+	mu   sync.Mutex
+	byID map[string]*hub
+}
+
+func newHubSet() *hubSet { return &hubSet{byID: map[string]*hub{}} }
+
+func (hs *hubSet) get(compID string) *hub {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	h, ok := hs.byID[compID]
+	if !ok {
+		h = newHub()
+		hs.byID[compID] = h
+	}
+	return h
+}
+
+func (hs *hubSet) closeAll() {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	for _, h := range hs.byID {
+		h.close()
+	}
+}
+
+// broadcastState computes and pushes fresh full state for one competition.
+func (s *Server) broadcastState(ctx context.Context, compID string) {
+	st, err := engine.FullStateOf(ctx, s.store, compID, s.lookahead)
 	if err != nil {
-		slog.ErrorContext(ctx, "broadcast: full state failed", "err", err)
+		slog.ErrorContext(ctx, "broadcast: full state failed", "competition", compID, "err", err)
 		return
 	}
 	b, _ := json.Marshal(st)
-	s.hub.broadcast(b)
+	s.hubs.get(compID).broadcast(b)
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	compID := chi.URLParam(r, "compID")
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -94,11 +126,12 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
 
-	ch := s.hub.subscribe()
-	defer s.hub.unsubscribe(ch)
+	h := s.hubs.get(compID)
+	ch := h.subscribe()
+	defer h.unsubscribe(ch)
 
 	// initial snapshot
-	if st, err := engine.FullStateOf(r.Context(), s.store, s.lookahead); err == nil {
+	if st, err := engine.FullStateOf(r.Context(), s.store, compID, s.lookahead); err == nil {
 		b, _ := json.Marshal(st)
 		writeSSE(w, b)
 		flusher.Flush()

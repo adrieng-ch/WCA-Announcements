@@ -95,6 +95,7 @@ type Assignment struct {
 
 type Ingested struct {
 	CompetitionID string
+	Name          string // human-readable, e.g. "Swiss Nationals 2026"
 	Timezone      string // IANA
 	Rooms         []RoomSchedule
 	// WCA user ids of the competition's delegates / trainee-delegates (NOT
@@ -117,6 +118,7 @@ type rawActivity struct {
 
 type rawWCIF struct {
 	ID      string `json:"id"`
+	Name    string `json:"name"`
 	Persons []struct {
 		Name        string   `json:"name"`
 		WcaUserID   int64    `json:"wcaUserId"`
@@ -235,7 +237,11 @@ func Load(r io.Reader) (*Ingested, error) {
 		return nil, fmt.Errorf("venue timezone %q: %w", venue.Timezone, err)
 	}
 
-	ing := &Ingested{CompetitionID: w.ID, Timezone: venue.Timezone}
+	name := w.Name
+	if name == "" {
+		name = w.ID
+	}
+	ing := &Ingested{CompetitionID: w.ID, Name: name, Timezone: venue.Timezone}
 
 	seenOp := map[int64]bool{}
 	for _, p := range w.Persons {
