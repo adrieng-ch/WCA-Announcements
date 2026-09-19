@@ -661,7 +661,7 @@ func (q *Queries) OtherRoomsInSyncGroup(ctx context.Context, arg OtherRoomsInSyn
 
 const reset = `-- name: Reset :exec
 
-TRUNCATE rooms, activities, sync_groups, sync_group_rooms, announcements, meta, assignments RESTART IDENTITY CASCADE
+TRUNCATE rooms, activities, sync_groups, sync_group_rooms, announcements, meta, assignments, day_marks RESTART IDENTITY CASCADE
 `
 
 // sqlc source. The checked-in internal/pg/db/*.go is hand-maintained to match
@@ -775,6 +775,81 @@ func (q *Queries) AssignmentsForActivity(ctx context.Context, activityID int64) 
 	for rows.Next() {
 		var i AssignmentsForActivityRow
 		if err := rows.Scan(&i.PersonName, &i.Role, &i.Station); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const addDayMark = `-- name: AddDayMark :exec
+INSERT INTO day_marks (room_id, action, occurred_at) VALUES ($1, $2, $3)
+`
+
+type AddDayMarkParams struct {
+	RoomID     int64
+	Action     string
+	OccurredAt time.Time
+}
+
+func (q *Queries) AddDayMark(ctx context.Context, arg AddDayMarkParams) error {
+	_, err := q.db.Exec(ctx, addDayMark, arg.RoomID, arg.Action, arg.OccurredAt)
+	return err
+}
+
+const dayMarksForRoom = `-- name: DayMarksForRoom :many
+SELECT room_id, action, occurred_at FROM day_marks WHERE room_id = $1 ORDER BY occurred_at, id
+`
+
+type DayMarksForRoomRow struct {
+	RoomID     int64
+	Action     string
+	OccurredAt time.Time
+}
+
+func (q *Queries) DayMarksForRoom(ctx context.Context, roomID int64) ([]DayMarksForRoomRow, error) {
+	rows, err := q.db.Query(ctx, dayMarksForRoom, roomID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DayMarksForRoomRow
+	for rows.Next() {
+		var i DayMarksForRoomRow
+		if err := rows.Scan(&i.RoomID, &i.Action, &i.OccurredAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const allDayMarks = `-- name: AllDayMarks :many
+SELECT room_id, action, occurred_at FROM day_marks ORDER BY occurred_at, id
+`
+
+type AllDayMarksRow struct {
+	RoomID     int64
+	Action     string
+	OccurredAt time.Time
+}
+
+func (q *Queries) AllDayMarks(ctx context.Context) ([]AllDayMarksRow, error) {
+	rows, err := q.db.Query(ctx, allDayMarks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AllDayMarksRow
+	for rows.Next() {
+		var i AllDayMarksRow
+		if err := rows.Scan(&i.RoomID, &i.Action, &i.OccurredAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

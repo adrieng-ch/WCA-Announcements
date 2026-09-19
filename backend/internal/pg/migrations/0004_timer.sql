@@ -4,6 +4,5 @@
 -- moves past that activity: no explicit clear-on-advance needed.
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS timer_started_at TIMESTAMPTZ;
 
-ALTER TABLE announcements DROP CONSTRAINT IF EXISTS announcements_action_check;
-ALTER TABLE announcements ADD CONSTRAINT announcements_action_check
-    CHECK (action IN ('advance', 'finish', 'revert', 'adjust', 'timer_start', 'timer_clear'));
+-- timer_start/timer_clear are now allowed by 0002_schedule_edits.sql's
+-- constraint directly (see the comment there) -- nothing to do here.

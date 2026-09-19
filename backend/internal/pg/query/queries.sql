@@ -2,7 +2,7 @@
 -- `sqlc generate` output (pgx/v5). Regenerate with `sqlc generate` from api/.
 
 -- name: Reset :exec
-TRUNCATE rooms, activities, sync_groups, sync_group_rooms, announcements, meta, assignments RESTART IDENTITY CASCADE;
+TRUNCATE rooms, activities, sync_groups, sync_group_rooms, announcements, meta, assignments, day_marks RESTART IDENTITY CASCADE;
 
 -- name: InsertRoom :exec
 INSERT INTO rooms (id, name, color) VALUES ($1, $2, $3);
@@ -145,3 +145,14 @@ DELETE FROM assignments;
 SELECT person_name, role, station FROM assignments
 WHERE activity_id = $1
 ORDER BY role, station NULLS LAST, person_name;
+
+-- ---- day marks (per-room "end of day" / "start of day") ----
+
+-- name: AddDayMark :exec
+INSERT INTO day_marks (room_id, action, occurred_at) VALUES ($1, $2, $3);
+
+-- name: DayMarksForRoom :many
+SELECT room_id, action, occurred_at FROM day_marks WHERE room_id = $1 ORDER BY occurred_at, id;
+
+-- name: AllDayMarks :many
+SELECT room_id, action, occurred_at FROM day_marks ORDER BY occurred_at, id;

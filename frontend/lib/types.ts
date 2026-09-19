@@ -48,6 +48,7 @@ export interface RoomView {
   can_revert: boolean;
   sibling_status: SiblingStatus;
   assignments: Assignments | null;
+  day_ended: boolean;
 }
 
 export interface Mismatch {

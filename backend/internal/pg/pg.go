@@ -379,4 +379,32 @@ func (s *Store) AssignmentsForActivity(ctx context.Context, activityID int64) ([
 	return out, nil
 }
 
+func (s *Store) AddDayMark(ctx context.Context, roomID int64, action string, at time.Time) error {
+	return s.q.AddDayMark(ctx, db.AddDayMarkParams{RoomID: roomID, Action: action, OccurredAt: at})
+}
+
+func (s *Store) DayMarksForRoom(ctx context.Context, roomID int64) ([]store.DayMark, error) {
+	rows, err := s.q.DayMarksForRoom(ctx, roomID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.DayMark, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, store.DayMark{RoomID: r.RoomID, Action: r.Action, OccurredAt: r.OccurredAt})
+	}
+	return out, nil
+}
+
+func (s *Store) AllDayMarks(ctx context.Context) ([]store.DayMark, error) {
+	rows, err := s.q.AllDayMarks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.DayMark, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, store.DayMark{RoomID: r.RoomID, Action: r.Action, OccurredAt: r.OccurredAt})
+	}
+	return out, nil
+}
+
 var _ store.Store = (*Store)(nil)

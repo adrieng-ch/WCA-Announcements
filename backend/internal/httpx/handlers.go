@@ -144,6 +144,10 @@ func (s *Server) handleRoomAction(w http.ResponseWriter, r *http.Request) {
 		res, err = engine.StartTimer(ctx, s.store, id, body.ExpectedCurrentID)
 	case "timer_clear":
 		res, err = engine.ClearTimer(ctx, s.store, id, body.ExpectedCurrentID)
+	case "day_end":
+		res, err = engine.MarkDayEnd(ctx, s.store, id)
+	case "day_start":
+		res, err = engine.MarkDayStart(ctx, s.store, id)
 	default:
 		writeErr(w, 404, "unknown action")
 		return
@@ -155,7 +159,9 @@ func (s *Server) handleRoomAction(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, engine.ErrNoNextActivity) ||
 			errors.Is(err, engine.ErrNoCurrentActivity) ||
-			errors.Is(err, engine.ErrNothingToRevert) {
+			errors.Is(err, engine.ErrNothingToRevert) ||
+			errors.Is(err, engine.ErrDayAlreadyEnded) ||
+			errors.Is(err, engine.ErrDayNotEnded) {
 			writeErr(w, 409, err.Error())
 			return
 		}

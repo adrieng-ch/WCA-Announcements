@@ -255,6 +255,39 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 		})
 	}
 
+	// Per-room day_end/day_start marks interleave into the same timeline --
+	// no activity of their own, so ActivityCode/Name are left blank; the
+	// action string alone is "day_end" / "day_start".
+	rooms, err := s.ListRooms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	roomName := make(map[int64]string, len(rooms))
+	for _, r := range rooms {
+		roomName[r.ID] = r.Name
+	}
+	marks, err := s.AllDayMarks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range marks {
+		t := m.OccurredAt
+		local := ""
+		if l := fmtLocal(&t, loc); l != nil {
+			local = *l
+		}
+		logs = append(logs, LogEntryDTO{
+			Room: roomName[m.RoomID], Action: m.Action, OccurredAtUTC: iso(t), OccurredAtLocal: local,
+			OccurredAtDay: dayOf(t), OccurredAtHM: t.In(loc).Format("15:04"),
+		})
+	}
+	sort.Slice(logs, func(i, j int) bool {
+		// string comparison would mis-order an exact-second timestamp against
+		// a fractional-second one in the same second (no "." always sorts
+		// after one with "."); parse instead.
+		return parseISO(&logs[i].OccurredAtUTC).Before(*parseISO(&logs[j].OccurredAtUTC))
+	})
+
 	complete := len(acts) > 0
 	for _, a := range acts {
 		if a.Status != "done" {

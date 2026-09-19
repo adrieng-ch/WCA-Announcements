@@ -137,6 +137,40 @@ const Card = function Card({
     void doAction("revert");
   };
 
+  const [dayPending, setDayPending] = useState(false);
+  const doDayMark = useCallback(
+    async (action: "day_end" | "day_start") => {
+      setErr("");
+      setDayPending(true);
+      try {
+        await roomAction(r.room_id, action, expected);
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : String(e));
+      } finally {
+        setDayPending(false);
+      }
+    },
+    [r.room_id, expected],
+  );
+
+  const dayControl = readOnly ? null : r.day_ended ? (
+    <button
+      onClick={() => void doDayMark("day_start")}
+      disabled={dayPending}
+      className="self-start rounded-md border border-neutral-300 px-2 py-1 text-[12px] font-semibold text-blue-600 disabled:opacity-40 dark:border-neutral-600 dark:text-blue-400"
+    >
+      {dayPending ? "…" : "Start next day"}
+    </button>
+  ) : (
+    <button
+      onClick={() => void doDayMark("day_end")}
+      disabled={dayPending}
+      className="self-start rounded-md border border-neutral-300 px-2 py-1 text-[12px] font-semibold text-neutral-500 disabled:opacity-40 dark:border-neutral-600 dark:text-neutral-400"
+    >
+      {dayPending ? "…" : "End day"}
+    </button>
+  );
+
   // Whole stage is finished for the day: drop the controls, keep only an undo.
   if (!r.current && r.counts.pending === 0 && total > 0) {
     return (
@@ -149,25 +183,28 @@ const Card = function Card({
             {r.room_name}
           </span>
           <span className="text-xs font-normal text-emerald-600 dark:text-emerald-500">
-            ✓ complete
+            {r.day_ended ? "✓ day ended" : "✓ complete"}
           </span>
         </h2>
         <div className="text-[12.5px] text-neutral-400">
           All {total} activities run.
         </div>
-        {!readOnly && r.can_revert && (
-          <button
-            onClick={revertClick}
-            disabled={pending !== null}
-            className={`mt-1 self-start rounded-md border px-2 py-1 text-[12px] font-semibold disabled:opacity-40 ${
-              armed
-                ? "border-red-400 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400"
-                : "border-neutral-300 text-neutral-500 dark:border-neutral-600 dark:text-neutral-400"
-            }`}
-          >
-            {pending === "revert" ? "…" : armed ? "Confirm undo" : "Undo last"}
-          </button>
-        )}
+        <div className="mt-1 flex gap-2">
+          {!readOnly && r.can_revert && (
+            <button
+              onClick={revertClick}
+              disabled={pending !== null}
+              className={`self-start rounded-md border px-2 py-1 text-[12px] font-semibold disabled:opacity-40 ${
+                armed
+                  ? "border-red-400 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400"
+                  : "border-neutral-300 text-neutral-500 dark:border-neutral-600 dark:text-neutral-400"
+              }`}
+            >
+              {pending === "revert" ? "…" : armed ? "Confirm undo" : "Undo last"}
+            </button>
+          )}
+          {dayControl}
+        </div>
         {err && <div className="text-xs text-red-600">{err}</div>}
       </div>
     );
@@ -375,6 +412,16 @@ const Card = function Card({
           {pending === "revert" ? "…" : armed ? "Confirm undo" : "Revert ↺"}
         </button>
       </div>
+      {(dayControl || r.day_ended) && (
+        <div className="flex items-center gap-2">
+          {r.day_ended && (
+            <span className="text-[12px] font-semibold text-emerald-600 dark:text-emerald-500">
+              ✓ day ended
+            </span>
+          )}
+          {dayControl}
+        </div>
+      )}
       {err && <div className="text-xs text-red-600">{err}</div>}
     </div>
   );

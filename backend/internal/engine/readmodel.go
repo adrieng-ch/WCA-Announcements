@@ -55,6 +55,9 @@ type RoomView struct {
 	SiblingStatus *SiblingStatus `json:"sibling_status"`
 	// competitor/scrambler/runner lists for the current activity; nil if none
 	Assignments *Assignments `json:"assignments"`
+	// DayEnded: the last thing anyone did on THIS room was end a day with no
+	// start since -- see day.go. Independent of every other room.
+	DayEnded bool `json:"day_ended"`
 }
 
 type Assignee struct {
@@ -195,10 +198,14 @@ func RoomViewOf(ctx context.Context, s store.Store, roomID int64, lookahead int)
 			return nil, err
 		}
 	}
+	dayEnded, err := RoomDayEnded(ctx, s, roomID)
+	if err != nil {
+		return nil, err
+	}
 	return &RoomView{
 		RoomID: room.ID, RoomName: room.Name, Current: curDTO, NextUp: nextUp,
 		Counts: Counts{Done: done, Pending: pending}, CanRevert: cur != nil, SiblingStatus: ss,
-		Assignments: asg,
+		Assignments: asg, DayEnded: dayEnded,
 	}, nil
 }
 

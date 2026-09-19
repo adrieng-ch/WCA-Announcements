@@ -18,6 +18,7 @@ type fakeStore struct {
 	syncGRoom map[int64][]int64 // sgID -> roomIDs
 	asgs      []store.Assignment
 	annFull   []ann
+	dayMarks  []store.DayMark
 	meta      map[string]string
 }
 
@@ -380,6 +381,27 @@ func (f *fakeStore) AssignmentsForActivity(ctx context.Context, activityID int64
 		}
 		return out[i].PersonName < out[j].PersonName
 	})
+	return out, nil
+}
+
+func (f *fakeStore) AddDayMark(ctx context.Context, roomID int64, action string, at time.Time) error {
+	f.dayMarks = append(f.dayMarks, store.DayMark{RoomID: roomID, Action: action, OccurredAt: at})
+	return nil
+}
+
+func (f *fakeStore) DayMarksForRoom(ctx context.Context, roomID int64) ([]store.DayMark, error) {
+	var out []store.DayMark
+	for _, m := range f.dayMarks {
+		if m.RoomID == roomID {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) AllDayMarks(ctx context.Context) ([]store.DayMark, error) {
+	out := make([]store.DayMark, len(f.dayMarks))
+	copy(out, f.dayMarks)
 	return out, nil
 }
 

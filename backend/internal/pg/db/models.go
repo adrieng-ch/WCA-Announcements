@@ -25,6 +25,13 @@ type Activity struct {
 	TimerStartedAt *time.Time
 }
 
+type DayMark struct {
+	ID         int64
+	RoomID     int64
+	Action     string
+	OccurredAt time.Time
+}
+
 type Announcement struct {
 	ID         int64
 	RoomID     int64

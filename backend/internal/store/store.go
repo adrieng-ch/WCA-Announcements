@@ -64,6 +64,14 @@ type LastAction struct {
 	ActivityID int64
 }
 
+// DayMark is a per-room "end of day" / "start of day" marker -- tied to a
+// room but no particular activity, see migration 0005_day_marks.sql.
+type DayMark struct {
+	RoomID     int64
+	Action     string // day_end | day_start
+	OccurredAt time.Time
+}
+
 // Store is the full persistence surface. WithTx runs fn against a Store bound
 // to a transaction; everything else may be called directly for reads.
 type Store interface {
@@ -96,6 +104,8 @@ type Store interface {
 	AllActivities(ctx context.Context) ([]Activity, error) // ordered by room name, scheduled_start
 	OperatorLog(ctx context.Context) ([]LogEntry, error)
 	AssignmentsForActivity(ctx context.Context, activityID int64) ([]Assignment, error)
+	DayMarksForRoom(ctx context.Context, roomID int64) ([]DayMark, error) // ordered by occurred_at
+	AllDayMarks(ctx context.Context) ([]DayMark, error)                   // every room, for the report
 
 	// ---- writes ----
 	SetRoomPointer(ctx context.Context, roomID int64, activityID *int64) error
@@ -106,6 +116,7 @@ type Store interface {
 	AddAnnouncement(ctx context.Context, roomID, activityID int64, action string, at time.Time) error
 	SetActualTimes(ctx context.Context, activityID int64, start, end *time.Time) error
 	SetTimerStart(ctx context.Context, activityID int64, at *time.Time) error // nil clears it
+	AddDayMark(ctx context.Context, roomID int64, action string, at time.Time) error
 
 	// ---- reconcile (mid-competition schedule edits) ----
 	UpdateActivitySchedule(ctx context.Context, a Activity) error // schedule fields only; keeps status/actuals; in_schedule -> true

@@ -7,7 +7,12 @@
 -- pending activities that are removed are deleted outright.
 ALTER TABLE activities ADD COLUMN IF NOT EXISTS in_schedule BOOLEAN NOT NULL DEFAULT true;
 
--- Manual time adjustment logs an 'adjust' action.
+-- Manual time adjustment logs an 'adjust' action. Migrations re-run on every
+-- boot (no tracking table -- see pg.go's Migrate), so this constraint must
+-- always list the CURRENT full set of actions, not just what this migration
+-- adds: 0004 runs its own DROP+ADD right after this one on every boot, and
+-- if this one narrowed the constraint back down first, ADD CONSTRAINT would
+-- fail the moment a row using a value from 0004 (or later) actually exists.
 ALTER TABLE announcements DROP CONSTRAINT IF EXISTS announcements_action_check;
 ALTER TABLE announcements ADD CONSTRAINT announcements_action_check
-    CHECK (action IN ('advance', 'finish', 'revert', 'adjust'));
+    CHECK (action IN ('advance', 'finish', 'revert', 'adjust', 'timer_start', 'timer_clear'));
