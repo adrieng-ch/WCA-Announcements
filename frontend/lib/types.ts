@@ -115,6 +115,7 @@ export interface ReportActivity {
   activity_id: number;
   room: string;
   activity_code: string;
+  event_id?: string;
   name: string;
   round_code: string | null;
   group_number: number | null;
@@ -133,6 +134,9 @@ export interface ReportActivity {
   scheduled_start_hm: string;
   actual_start_day: number;
   actual_start_hm: string | null;
+  scheduled_end_hm: string;
+  actual_end_day: number;
+  actual_end_hm: string | null;
   start_delta_min: number | null;
   end_delta_min: number | null;
   planned_duration_min: number | null;

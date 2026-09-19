@@ -69,7 +69,6 @@ export function ReportView() {
   const activities = rep.activities ?? [];
   const operatorLog = rep.operator_log ?? [];
   const o = rep.overall;
-  const slip = o.biggest_slip;
   const byRoom = new Map<string, ReportActivity[]>();
   for (const a of activities) {
     if (!byRoom.has(a.room)) byRoom.set(a.room, []);
@@ -147,27 +146,22 @@ export function ReportView() {
           </div>
         )}
 
-        <div className="mb-5 flex flex-wrap gap-3">
-          <Tile
-            k="Activities run"
-            v={`${o.ran} / ${o.activities}`}
-            sub={o.not_run ? `${o.not_run} skipped` : ""}
-          />
-          <Tile
-            k="Mean start delay"
-            v={o.start_delta ? signed(o.start_delta.mean_min) : "—"}
-          />
-          <Tile
-            k="Median start delay"
-            v={o.start_delta ? signed(o.start_delta.median_min) : "—"}
-          />
-          {slip && (
-            <Tile
-              k="Biggest slip"
-              v={signed(slip.started_late_min)}
-              sub={`${slip.name} · ${slip.room}`}
+        <div className="mb-5 rounded-xl border border-neutral-300 bg-white p-4 dark:border-neutral-700 dark:bg-neutral-900">
+          <div className="mb-1.5 flex items-baseline justify-between text-[13px]">
+            <span className="font-semibold">Overall progress</span>
+            <span className="text-neutral-500">
+              {o.ran} / {o.activities} activities run
+              {o.not_run ? ` · ${o.not_run} skipped` : ""}
+            </span>
+          </div>
+          <div className="h-2 overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800">
+            <div
+              className="h-full bg-blue-500"
+              style={{
+                width: `${o.activities ? (o.ran / o.activities) * 100 : 0}%`,
+              }}
             />
-          )}
+          </div>
         </div>
 
         {rooms.map((rm) => {
@@ -208,6 +202,9 @@ export function ReportView() {
                         Actual dur
                       </Th>
                       <Th right>Δ dur</Th>
+                      <Th>Planned end</Th>
+                      <Th>Actual end</Th>
+                      <Th right>Δ end</Th>
                     </tr>
                   </thead>
                   <ActivityRows
@@ -341,11 +338,22 @@ function ActivityRows({
             <Td right>
               <Delta v={a.duration_delta_min} />
             </Td>
+            <Td>{`Day ${a.day_number} · ${a.scheduled_end_hm}`}</Td>
+            <Td>
+              {a.actual_end_hm ? (
+                dayTime(a.actual_end_day, a.actual_end_hm, a.day_number)
+              ) : (
+                <span className="text-neutral-500">—</span>
+              )}
+            </Td>
+            <Td right>
+              <Delta v={a.end_delta_min} />
+            </Td>
           </tr>
           {editing === a.activity_id && (
             <tr className="print:hidden">
               <td
-                colSpan={7}
+                colSpan={10}
                 className="bg-neutral-50 px-3 py-2 dark:bg-neutral-800/50"
               >
                 <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
@@ -396,21 +404,6 @@ function ActivityRows({
   );
 }
 
-function Tile({ k, v, sub }: { k: string; v: string; sub?: string }) {
-  return (
-    <div className="min-w-37.5 rounded-xl border border-neutral-300 bg-white px-4 py-3 dark:border-neutral-700 dark:bg-neutral-900">
-      <div className="text-[11px] uppercase tracking-wider text-neutral-400">
-        {k}
-      </div>
-      <div className="mt-0.5 text-xl font-bold">
-        {v}{" "}
-        {sub && (
-          <span className="text-xs font-normal text-neutral-500">{sub}</span>
-        )}
-      </div>
-    </div>
-  );
-}
 
 function Th({
   children,

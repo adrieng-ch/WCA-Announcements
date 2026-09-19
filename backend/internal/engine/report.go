@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"wcaannounce/internal/store"
+	"wcaannounce/internal/wcif"
 )
 
 // ---- report DTOs ----
@@ -18,6 +19,7 @@ type ReportActivity struct {
 	ActivityID          int64   `json:"activity_id"`
 	Room                string  `json:"room"`
 	ActivityCode        string  `json:"activity_code"`
+	EventID             string  `json:"event_id,omitempty"` // "" for logistics blocks
 	Name                string  `json:"name"`
 	RoundCode           *string `json:"round_code"`
 	GroupNumber         *int32  `json:"group_number"`
@@ -39,6 +41,9 @@ type ReportActivity struct {
 	ScheduledStartHM   string   `json:"scheduled_start_hm"`
 	ActualStartDay     int      `json:"actual_start_day"`
 	ActualStartHM      *string  `json:"actual_start_hm"`
+	ScheduledEndHM     string   `json:"scheduled_end_hm"`
+	ActualEndDay       int      `json:"actual_end_day"`
+	ActualEndHM        *string  `json:"actual_end_hm"`
 	StartDeltaMin      *float64 `json:"start_delta_min"`
 	EndDeltaMin        *float64 `json:"end_delta_min"`
 	PlannedDurationMin *float64 `json:"planned_duration_min"`
@@ -218,9 +223,17 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 		if as != nil {
 			actualDay = dayOf(*as)
 		}
+		actualEndDay := 0
+		if ae != nil {
+			actualEndDay = dayOf(*ae)
+		}
+		var eventID string
+		if cp := wcif.ParseActivityCode(a.ActivityCode); cp != nil {
+			eventID = cp.EventID
+		}
 		acts = append(acts, ReportActivity{
-			ActivityID: a.ID,
-			Room:       a.RoomName, ActivityCode: a.ActivityCode, Name: a.Name,
+			ActivityID: a.ID, EventID: eventID,
+			Room: a.RoomName, ActivityCode: a.ActivityCode, Name: a.Name,
 			RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: roundNameOf(a),
 			IsRound: a.IsRound, Status: a.Status, Ran: as != nil, StillRunning: stillRunning,
 			ScheduledStartUTC: iso(ss), ScheduledEndUTC: iso(se),
@@ -229,6 +242,8 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 			ActualStartLocal: fmtLocal(as, loc), ActualEndLocal: fmtLocal(ae, loc),
 			DayNumber: dayOf(ss), ScheduledStartHM: ss.In(loc).Format("15:04"),
 			ActualStartDay: actualDay, ActualStartHM: hm(as, loc),
+			ScheduledEndHM: se.In(loc).Format("15:04"),
+			ActualEndDay:   actualEndDay, ActualEndHM: hm(ae, loc),
 			StartDeltaMin: deltaMin(as, &ss), EndDeltaMin: deltaMin(effEnd, &se),
 			PlannedDurationMin: plannedDur, ActualDurationMin: actualDur, DurationDeltaMin: durDelta,
 		})
@@ -402,8 +417,15 @@ func overallSummary(acts []ReportActivity) Overall {
 	}
 	o := Overall{
 		Activities: len(acts), Ran: len(ran), NotRun: notRun, StillRunning: still,
-		StartDelta: statsOf(collect(ran, func(a ReportActivity) *float64 { return a.StartDeltaMin })),
+		StartDelta:  statsOf(collect(ran, func(a ReportActivity) *float64 { return a.StartDeltaMin })),
+		BiggestSlip: biggestSlipOf(ran),
 	}
+	return o
+}
+
+// biggestSlipOf finds the activity among `ran` that started latest relative
+// to its own schedule (nil if none ran, or none carry a start delta).
+func biggestSlipOf(ran []ReportActivity) *BiggestSlip {
 	var worst *ReportActivity
 	for i := range ran {
 		if ran[i].StartDeltaMin == nil {
@@ -413,10 +435,10 @@ func overallSummary(acts []ReportActivity) Overall {
 			worst = &ran[i]
 		}
 	}
-	if worst != nil && worst.StartDeltaMin != nil {
-		o.BiggestSlip = &BiggestSlip{Room: worst.Room, Name: worst.Name, StartedLateMin: *worst.StartDeltaMin}
+	if worst == nil || worst.StartDeltaMin == nil {
+		return nil
 	}
-	return o
+	return &BiggestSlip{Room: worst.Room, Name: worst.Name, StartedLateMin: *worst.StartDeltaMin}
 }
 
 func collect(xs []ReportActivity, f func(ReportActivity) *float64) []*float64 {

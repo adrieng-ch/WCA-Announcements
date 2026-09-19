@@ -184,6 +184,16 @@ func TestReport(t *testing.T) {
 	if rep.Overall.Activities != 8 || rep.Overall.Ran != 8 {
 		t.Fatalf("overall = %+v", rep.Overall)
 	}
+	// Every activity finished, so planned/actual END time + delta should all
+	// be populated, not just the start side.
+	for _, a := range rep.Activities {
+		if a.ScheduledEndHM == "" {
+			t.Fatalf("activity %d missing ScheduledEndHM", a.ActivityID)
+		}
+		if a.ActualEndHM == nil || a.EndDeltaMin == nil {
+			t.Fatalf("activity %d missing actual end time/delta: %+v", a.ActivityID, a)
+		}
+	}
 	if len(rep.Rooms) != 2 {
 		t.Fatalf("want 2 room summaries, got %d", len(rep.Rooms))
 	}
