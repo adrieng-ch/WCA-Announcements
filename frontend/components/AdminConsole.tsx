@@ -183,6 +183,7 @@ const Card = function Card({
             ✓ complete
           </span>
         </h2>
+        <DisplayLink compId={compId} roomId={r.room_id} />
         <div className="text-[12.5px] text-neutral-400">
           All {total} activities run.
         </div>
@@ -230,6 +231,7 @@ const Card = function Card({
               : (r.next_other?.name ?? "Idle")}
           </span>
         </h2>
+        <DisplayLink compId={compId} roomId={r.room_id} />
         <div className="text-[12.5px] text-neutral-500">
           Next up: <span className="font-semibold">{next.name}</span>{" "}
           {fmtDay(next.scheduled_start, tz)} {fmtHM(next.scheduled_start, tz)}
@@ -420,6 +422,7 @@ const Card = function Card({
           {r.counts.done} / {total} done
         </span>
       </h2>
+      <DisplayLink compId={compId} roomId={r.room_id} />
       <div className="h-1 overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800">
         <div
           className="h-full bg-blue-500 transition-[width] duration-500"
@@ -508,6 +511,20 @@ const Card = function Card({
     </div>
   );
 };
+
+function DisplayLink({ compId, roomId }: { compId: string; roomId: number }) {
+  return (
+    <a
+      href={`/${compId}/display/${roomId}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="self-start text-[12px] font-normal text-nowrap text-blue-600 hover:underline dark:text-blue-400"
+      title="open this stage's TV display in a new tab"
+    >
+      Display ↗
+    </a>
+  );
+}
 
 function Row({ k, children }: { k: string; children: React.ReactNode }) {
   return (
