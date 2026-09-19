@@ -116,6 +116,13 @@ export function ReportView() {
         >
           Operator log CSV
         </a>
+        <a
+          href="/api/wcif.json"
+          className="print:hidden rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
+          title="the raw WCIF this competition was last loaded from, for debugging"
+        >
+          Download WCIF
+        </a>
         <Link
           href="/admin"
           className="print:hidden text-sm text-blue-600 dark:text-blue-400"

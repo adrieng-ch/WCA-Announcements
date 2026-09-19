@@ -194,7 +194,10 @@ func TestReport(t *testing.T) {
 	if n := countLines(csv); n != 9 { // header + 8
 		t.Fatalf("csv line count = %d\n%s", n, csv)
 	}
-	if len(rep.OperatorLog) == 0 || rep.OperatorLog[len(rep.OperatorLog)-1].Action != "finish" {
+	// Finishing the very last round of a room's day auto-marks day_end (see
+	// day.go), so the tail is that day_end, immediately after its "finish".
+	n := len(rep.OperatorLog)
+	if n < 2 || rep.OperatorLog[n-1].Action != "day_end" || rep.OperatorLog[n-2].Action != "finish" {
 		t.Fatalf("operator log tail = %+v", rep.OperatorLog)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -421,13 +422,44 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, rep)
 }
 
-func (s *Server) csvName(ctx context.Context, kind string) string {
+func (s *Server) fileName(ctx context.Context, kind, ext string) string {
 	meta, _ := s.store.Meta(ctx)
 	comp := meta["competition_id"]
 	if comp == "" {
 		comp = "competition"
 	}
-	return regexp.MustCompile(`[^A-Za-z0-9_-]`).ReplaceAllString(comp, "_") + "-" + kind + ".csv"
+	return regexp.MustCompile(`[^A-Za-z0-9_-]`).ReplaceAllString(comp, "_") + "-" + kind + "." + ext
+}
+
+func (s *Server) csvName(ctx context.Context, kind string) string {
+	return s.fileName(ctx, kind, "csv")
+}
+
+// ---- GET /api/wcif.json ----
+
+// handleWCIFDownload serves the exact raw WCIF this competition was last
+// (re)seeded from -- the same bytes /api/setup or /api/reconcile fetched and
+// cached to disk, for comparing what the app ingested against what WCA
+// actually published.
+func (s *Server) handleWCIFDownload(w http.ResponseWriter, r *http.Request) {
+	meta, err := s.store.Meta(r.Context())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	path := meta["wcif_path"]
+	if path == "" {
+		writeErr(w, 404, "no competition loaded (or no cached WCIF for it)")
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		writeErr(w, 500, "could not read cached WCIF: "+err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+s.fileName(r.Context(), "wcif", "json")+`"`)
+	_, _ = w.Write(data)
 }
 
 func (s *Server) handleReportCSV(w http.ResponseWriter, r *http.Request) {

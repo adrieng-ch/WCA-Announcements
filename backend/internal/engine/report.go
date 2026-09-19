@@ -188,10 +188,7 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 	if err != nil {
 		return nil, err
 	}
-	loc, err := time.LoadLocation(meta["timezone"])
-	if err != nil || loc == nil {
-		loc = time.UTC
-	}
+	loc := loadLoc(meta)
 
 	rows, err := s.AllActivities(ctx)
 	if err != nil {
@@ -281,15 +278,30 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 			OccurredAtDay: dayOf(t), OccurredAtHM: t.In(loc).Format("15:04"),
 		})
 	}
-	sort.Slice(logs, func(i, j int) bool {
+	// Stable: an auto day_end fired by Finish shares Finish's own timestamp
+	// exactly (it's a direct side effect -- see day.go), and should read as
+	// happening right after it, not before, on a tie.
+	sort.SliceStable(logs, func(i, j int) bool {
 		// string comparison would mis-order an exact-second timestamp against
 		// a fractional-second one in the same second (no "." always sorts
 		// after one with "."); parse instead.
 		return parseISO(&logs[i].OccurredAtUTC).Before(*parseISO(&logs[j].OccurredAtUTC))
 	})
 
-	complete := len(acts) > 0
+	// Non-round logistics blocks (lunch, checkin, ...) are never Advanced/
+	// Finished through (see NextOtherActivity), so they'd sit "pending"
+	// forever -- wrongly inflating not-run counts and permanently blocking
+	// "complete". Keep them in the raw activity listing below for the
+	// record, but out of every stat that assumes a done/pending lifecycle.
+	trackable := make([]ReportActivity, 0, len(acts))
 	for _, a := range acts {
+		if a.IsRound {
+			trackable = append(trackable, a)
+		}
+	}
+
+	complete := len(trackable) > 0
+	for _, a := range trackable {
 		if a.Status != "done" {
 			complete = false
 			break
@@ -299,7 +311,7 @@ func ScheduleReport(ctx context.Context, s store.Store, at time.Time) (*Report, 
 	return &Report{
 		CompetitionID: meta["competition_id"], Timezone: meta["timezone"],
 		GeneratedAt: iso(at), Complete: complete,
-		Rooms: roomSummaries(acts, loc), Overall: overallSummary(acts),
+		Rooms: roomSummaries(trackable, loc), Overall: overallSummary(trackable),
 		Activities: acts, OperatorLog: logs,
 	}, nil
 }

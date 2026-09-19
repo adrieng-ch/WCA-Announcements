@@ -140,7 +140,7 @@ func (f *fakeStore) CurrentActivity(ctx context.Context, roomID int64) (*store.A
 
 func (f *fakeStore) NextPending(ctx context.Context, roomID int64) (*store.Activity, error) {
 	for _, a := range f.roomActs(roomID) {
-		if a.Status == "pending" {
+		if a.Status == "pending" && a.IsRound {
 			aa := *a
 			return &aa, nil
 		}
@@ -151,7 +151,7 @@ func (f *fakeStore) NextPending(ctx context.Context, roomID int64) (*store.Activ
 func (f *fakeStore) NextUp(ctx context.Context, roomID int64, limit int) ([]store.Activity, error) {
 	var out []store.Activity
 	for _, a := range f.roomActs(roomID) {
-		if a.Status == "pending" {
+		if a.Status == "pending" && a.IsRound {
 			out = append(out, *a)
 			if len(out) == limit {
 				break
@@ -175,7 +175,7 @@ func (f *fakeStore) LatestDone(ctx context.Context, roomID int64) (*store.Activi
 func (f *fakeStore) Counts(ctx context.Context, roomID int64) (int, int, error) {
 	var done, pending int
 	for _, a := range f.roomActs(roomID) {
-		if !f.inScheduleOf(a.ID) {
+		if !f.inScheduleOf(a.ID) || !a.IsRound {
 			continue
 		}
 		switch a.Status {
@@ -186,6 +186,16 @@ func (f *fakeStore) Counts(ctx context.Context, roomID int64) (int, int, error) 
 		}
 	}
 	return done, pending, nil
+}
+
+func (f *fakeStore) NextOtherActivity(ctx context.Context, roomID int64, after time.Time) (*store.Activity, error) {
+	for _, a := range f.roomActs(roomID) {
+		if !a.IsRound && f.inScheduleOf(a.ID) && !a.ScheduledStart.Before(after) {
+			aa := *a
+			return &aa, nil
+		}
+	}
+	return nil, nil
 }
 
 func (f *fakeStore) GroupActivityIDs(ctx context.Context, roomID int64, roundCode string) ([]int64, error) {

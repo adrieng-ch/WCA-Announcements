@@ -13,6 +13,10 @@ export function useCountdown(startedAt: string | null, durationMin: number) {
 
   useEffect(() => {
     if (!startedAt) return;
+    // `now` may be stale by however long the page was already open before
+    // the timer started (it's only seeded once, at mount) -- resync
+    // immediately instead of waiting a full second for the first tick.
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [startedAt]);

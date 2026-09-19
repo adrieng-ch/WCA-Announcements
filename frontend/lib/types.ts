@@ -49,6 +49,23 @@ export interface RoomView {
   sibling_status: SiblingStatus;
   assignments: Assignments | null;
   day_ended: boolean;
+  ended_day_number?: number;
+  next_day_number?: number;
+  next_other: OtherActivity | null;
+}
+
+// A non-round schedule block (lunch, checkin, ...): informational only,
+// never something the room advances/finishes through. expected_* is
+// scheduled_* shifted by the room's current drift, so e.g. "Lunch" reads as
+// delayed the same amount the actual rounds are running behind schedule.
+export interface OtherActivity {
+  activity_id: number;
+  name: string;
+  scheduled_start: string;
+  scheduled_end: string;
+  expected_start: string;
+  expected_end: string;
+  drift_min: number;
 }
 
 export interface Mismatch {

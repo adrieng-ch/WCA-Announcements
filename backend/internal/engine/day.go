@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"time"
 
 	"wcaannounce/internal/store"
 )
@@ -12,12 +13,90 @@ import (
 // and reopened independently. It exists only so the operator log and report
 // carry an explicit boundary, distinct from the day_number the report
 // derives from scheduled dates, and never gates or affects a room's own
-// Advance/Finish/Revert (no current-activity check, unlike those).
+// Advance/Finish/Revert.
+//
+// Fully automatic, fired as a side effect of the normal Finish/Advance
+// clicks -- there is no separate "end day" button. Finish marks day_end the
+// moment there's nothing else scheduled for THAT calendar day (venue-local);
+// Advance clears it the moment the room picks back up. MarkDayEnd/
+// MarkDayStart below remain as a manual escape hatch (e.g. correcting a
+// schedule that doesn't reflect what actually happened) but the UI no longer
+// exposes them as their own controls.
 
 var (
 	ErrDayAlreadyEnded = errors.New("this stage's day is already marked ended")
 	ErrDayNotEnded     = errors.New("this stage's day is not currently marked ended")
 )
+
+func loadLoc(meta map[string]string) *time.Location {
+	loc, err := time.LoadLocation(meta["timezone"])
+	if err != nil || loc == nil {
+		return time.UTC
+	}
+	return loc
+}
+
+func sameLocalDate(a, b time.Time, loc *time.Location) bool {
+	ay, am, ad := a.In(loc).Date()
+	by, bm, bd := b.In(loc).Date()
+	return ay == by && am == bm && ad == bd
+}
+
+// dayNumberOf is the 1-based competition day (venue-local calendar date) `t`
+// falls on, using the same numbering the end-of-competition report uses.
+func dayNumberOf(ctx context.Context, s store.Store, t time.Time) (int, error) {
+	meta, err := s.Meta(ctx)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := s.AllActivities(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return dayIndexer(rows, loadLoc(meta))(t), nil
+}
+
+// autoEndDayIfLast marks the room's day ended the moment `closed` (the
+// activity Finish just closed out) is the last round scheduled for its
+// calendar day -- i.e. NextPending is empty or falls on a different day.
+// A no-op if the day is already marked ended.
+func autoEndDayIfLast(ctx context.Context, tx store.Store, roomID int64, closed store.Activity, at time.Time) error {
+	next, err := tx.NextPending(ctx, roomID)
+	if err != nil {
+		return err
+	}
+	if next != nil {
+		meta, err := tx.Meta(ctx)
+		if err != nil {
+			return err
+		}
+		if sameLocalDate(closed.ScheduledStart, next.ScheduledStart, loadLoc(meta)) {
+			return nil // more rounds today
+		}
+	}
+	marks, err := tx.DayMarksForRoom(ctx, roomID)
+	if err != nil {
+		return err
+	}
+	if dayEnded(marks) {
+		return nil
+	}
+	return tx.AddDayMark(ctx, roomID, "day_end", at)
+}
+
+// autoStartDayIfEnded clears a room's day-ended mark the moment it picks a
+// round back up via Advance, regardless of which calendar day that round
+// falls on -- resuming IS the "start of day" event, whenever it happens.
+func autoStartDayIfEnded(ctx context.Context, tx store.Store, roomID int64, at time.Time) error {
+	marks, err := tx.DayMarksForRoom(ctx, roomID)
+	if err != nil {
+		return err
+	}
+	if !dayEnded(marks) {
+		return nil
+	}
+	return tx.AddDayMark(ctx, roomID, "day_start", at)
+}
 
 type DayMarkResult struct {
 	RoomID     int64  `json:"room_id"`

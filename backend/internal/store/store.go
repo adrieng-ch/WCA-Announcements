@@ -96,6 +96,10 @@ type Store interface {
 	NextPending(ctx context.Context, roomID int64) (*Activity, error)
 	NextUp(ctx context.Context, roomID int64, limit int) ([]Activity, error)
 	LatestDone(ctx context.Context, roomID int64) (*Activity, error)
+	// NextOtherActivity is the next non-round logistics block (lunch,
+	// checkin, ...) at or after `after` -- display-only, never a pointer
+	// candidate. Nil if none.
+	NextOtherActivity(ctx context.Context, roomID int64, after time.Time) (*Activity, error)
 	Counts(ctx context.Context, roomID int64) (done, pending int, err error)
 	GroupActivityIDs(ctx context.Context, roomID int64, roundCode string) ([]int64, error)
 	SyncGroupID(ctx context.Context, roomID int64, roundCode string) (int64, bool, error)

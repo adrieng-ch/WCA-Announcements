@@ -6,6 +6,7 @@ import {
   fmtDay,
   fmtHM,
   human,
+  localDateKey,
   minsSince,
   nowClock,
   soon,
@@ -111,7 +112,24 @@ export function StageDisplay({ roomId }: { roomId: number }) {
       );
     }
   } else if (room) {
-    now = room.counts.pending ? "Waiting to begin" : "Day complete";
+    // The wall clock reaching the next round's calendar date wins over
+    // "Day N ended" -- ticks forward with `clock` above, no interaction
+    // needed, so an overnight TV feed flips on its own at midnight.
+    const nextRound = room.next_up[0];
+    const newDayHasArrived =
+      Boolean(nextRound) &&
+      Boolean(room.next_day_number) &&
+      localDateKey(new Date().toISOString(), tz) >=
+        localDateKey(nextRound.scheduled_start, tz);
+    now = newDayHasArrived
+      ? `Start of Day ${room.next_day_number}`
+      : room.day_ended
+        ? `Day ${room.ended_day_number ?? ""} ended`.trim()
+        : room.next_other
+          ? room.next_other.name
+          : room.counts.pending
+            ? "Waiting to begin"
+            : "Day complete";
   } else if (!state) {
     now = "Connecting…";
   } else if (state.rooms.length === 0) {
@@ -218,7 +236,20 @@ export function StageDisplay({ roomId }: { roomId: number }) {
             Coming up
           </div>
           <ul>
-            {(room?.next_up ?? []).length === 0 && (
+            {room?.next_other && (
+              <li className="flex items-baseline gap-6 border-t border-neutral-800 py-2.5 text-[1.02em] italic text-neutral-400">
+                <span className="min-w-[6.4em] tabular-nums text-neutral-500">
+                  {fmtHM(room.next_other.expected_start, tz)}
+                </span>
+                <span>{room.next_other.name}</span>
+                {room.next_other.drift_min !== 0 && (
+                  <span className="ml-auto text-[0.8em] text-neutral-500">
+                    {room.next_other.drift_min > 0 ? "running late" : "running early"}
+                  </span>
+                )}
+              </li>
+            )}
+            {(room?.next_up ?? []).length === 0 && !room?.next_other && (
               <li className="border-t border-neutral-800 py-2.5 text-neutral-500">
                 Nothing scheduled after this.
               </li>
@@ -239,7 +270,7 @@ export function StageDisplay({ roomId }: { roomId: number }) {
                   <span>{a.name}</span>
                   {rel && (
                     <span
-                      className={`ml-auto text-[0.8em] ${rel.includes("overdue") ? "text-amber-400" : "text-neutral-500"}`}
+                      className={`ml-auto text-[0.8em] ${rel.includes("late") ? "text-amber-400" : "text-neutral-500"}`}
                     >
                       {rel}
                     </span>

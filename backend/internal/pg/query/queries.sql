@@ -37,20 +37,30 @@ SELECT * FROM activities WHERE id = $1;
 -- name: CurrentActivity :one
 SELECT * FROM activities WHERE room_id = $1 AND status = 'current' LIMIT 1;
 
+-- Only real rounds (is_round) occupy the pointer: "other-*" logistics blocks
+-- (lunch, checkin, ...) are schedule/display metadata only, never something
+-- to Advance/Finish through. See NextOtherActivity for the display-only side.
 -- name: NextPending :one
-SELECT * FROM activities WHERE room_id = $1 AND status = 'pending' ORDER BY scheduled_start LIMIT 1;
+SELECT * FROM activities WHERE room_id = $1 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT 1;
 
 -- name: NextUp :many
-SELECT * FROM activities WHERE room_id = $1 AND status = 'pending' ORDER BY scheduled_start LIMIT $2;
+SELECT * FROM activities WHERE room_id = $1 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT $2;
 
 -- name: LatestDone :one
 SELECT * FROM activities WHERE room_id = $1 AND status = 'done' ORDER BY scheduled_start DESC LIMIT 1;
 
 -- name: Counts :one
 SELECT
-  count(*) FILTER (WHERE status = 'done' AND in_schedule)    AS done,
-  count(*) FILTER (WHERE status = 'pending' AND in_schedule) AS pending
+  count(*) FILTER (WHERE status = 'done' AND in_schedule AND is_round)    AS done,
+  count(*) FILTER (WHERE status = 'pending' AND in_schedule AND is_round) AS pending
 FROM activities WHERE room_id = $1;
+
+-- name: NextOtherActivity :one
+-- The next non-round logistics block (lunch, checkin, ...) at or after
+-- `after` -- display-only, see the comment above NextPending.
+SELECT * FROM activities
+WHERE room_id = $1 AND NOT is_round AND in_schedule AND scheduled_start >= $2
+ORDER BY scheduled_start LIMIT 1;
 
 -- name: GroupActivityIDs :many
 SELECT id FROM activities

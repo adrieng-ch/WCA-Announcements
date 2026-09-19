@@ -233,6 +233,16 @@ func (s *Store) Counts(ctx context.Context, roomID int64) (int, int, error) {
 	return int(r.Done), int(r.Pending), err
 }
 
+func (s *Store) NextOtherActivity(ctx context.Context, roomID int64, after time.Time) (*store.Activity, error) {
+	a, err := s.q.NextOtherActivity(ctx, db.NextOtherActivityParams{RoomID: roomID, ScheduledStart: after})
+	p, err := nilIfNoRows(a, err)
+	if p == nil || err != nil {
+		return nil, err
+	}
+	v := toActivity(*p, "")
+	return &v, nil
+}
+
 func (s *Store) GroupActivityIDs(ctx context.Context, roomID int64, roundCode string) ([]int64, error) {
 	rc := roundCode
 	return s.q.GroupActivityIDs(ctx, db.GroupActivityIDsParams{RoomID: roomID, RoundCode: &rc})

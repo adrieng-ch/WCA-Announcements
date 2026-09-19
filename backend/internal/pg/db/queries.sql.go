@@ -183,8 +183,8 @@ func (q *Queries) AllActivities(ctx context.Context) ([]AllActivitiesRow, error)
 
 const counts = `-- name: Counts :one
 SELECT
-  count(*) FILTER (WHERE status = 'done' AND in_schedule)    AS done,
-  count(*) FILTER (WHERE status = 'pending' AND in_schedule) AS pending
+  count(*) FILTER (WHERE status = 'done' AND in_schedule AND is_round)    AS done,
+  count(*) FILTER (WHERE status = 'pending' AND in_schedule AND is_round) AS pending
 FROM activities WHERE room_id = $1
 `
 
@@ -512,7 +512,7 @@ func (q *Queries) MarkPending(ctx context.Context, id int64) error {
 }
 
 const nextPending = `-- name: NextPending :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE room_id = $1 AND status = 'pending' ORDER BY scheduled_start LIMIT 1
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE room_id = $1 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT 1
 `
 
 func (q *Queries) NextPending(ctx context.Context, roomID int64) (Activity, error) {
@@ -538,7 +538,7 @@ func (q *Queries) NextPending(ctx context.Context, roomID int64) (Activity, erro
 }
 
 const nextUp = `-- name: NextUp :many
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE room_id = $1 AND status = 'pending' ORDER BY scheduled_start LIMIT $2
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities WHERE room_id = $1 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT $2
 `
 
 type NextUpParams struct {
@@ -579,6 +579,39 @@ func (q *Queries) NextUp(ctx context.Context, arg NextUpParams) ([]Activity, err
 		return nil, err
 	}
 	return items, nil
+}
+
+const nextOtherActivity = `-- name: NextOtherActivity :one
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities
+WHERE room_id = $1 AND NOT is_round AND in_schedule AND scheduled_start >= $2
+ORDER BY scheduled_start LIMIT 1
+`
+
+type NextOtherActivityParams struct {
+	RoomID         int64
+	ScheduledStart time.Time
+}
+
+func (q *Queries) NextOtherActivity(ctx context.Context, arg NextOtherActivityParams) (Activity, error) {
+	row := q.db.QueryRow(ctx, nextOtherActivity, arg.RoomID, arg.ScheduledStart)
+	var i Activity
+	err := row.Scan(
+		&i.ID,
+		&i.RoomID,
+		&i.ActivityCode,
+		&i.Name,
+		&i.IsRound,
+		&i.RoundCode,
+		&i.GroupNumber,
+		&i.RoundName,
+		&i.ScheduledStart,
+		&i.ScheduledEnd,
+		&i.Status,
+		&i.ActualStart,
+		&i.ActualEnd,
+		&i.TimerStartedAt,
+	)
+	return i, err
 }
 
 const operatorLog = `-- name: OperatorLog :many

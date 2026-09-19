@@ -58,6 +58,30 @@ type RoomView struct {
 	// DayEnded: the last thing anyone did on THIS room was end a day with no
 	// start since -- see day.go. Independent of every other room.
 	DayEnded bool `json:"day_ended"`
+	// EndedDayNumber: the 1-based competition day that just ended, valid
+	// only when DayEnded is true.
+	EndedDayNumber int `json:"ended_day_number,omitempty"`
+	// NextDayNumber: the 1-based competition day NextUp's first entry falls
+	// on, if there is one -- lets a display show "Start of Day N" once the
+	// wall clock reaches that date, independent of DayEnded (which is only
+	// set once someone actually finishes the prior round).
+	NextDayNumber int `json:"next_day_number,omitempty"`
+	// NextOther: the next logistics block (lunch, checkin, ...) before the
+	// next round, if any -- informational only, never a pointer candidate.
+	NextOther *OtherActivityDTO `json:"next_other"`
+}
+
+// OtherActivityDTO is a non-round schedule block, shifted by the room's
+// current drift so e.g. "Lunch" reads as delayed the same amount the actual
+// rounds are running behind (or ahead of) plan.
+type OtherActivityDTO struct {
+	ActivityID     int64   `json:"activity_id"`
+	Name           string  `json:"name"`
+	ScheduledStart string  `json:"scheduled_start"`
+	ScheduledEnd   string  `json:"scheduled_end"`
+	ExpectedStart  string  `json:"expected_start"`
+	ExpectedEnd    string  `json:"expected_end"`
+	DriftMin       float64 `json:"drift_min"`
 }
 
 type Assignee struct {
@@ -187,6 +211,24 @@ func RoomViewOf(ctx context.Context, s store.Store, roomID int64, lookahead int)
 	if err != nil {
 		return nil, err
 	}
+	meta, err := s.Meta(ctx)
+	if err != nil {
+		return nil, err
+	}
+	loc := loadLoc(meta)
+	// Only fetched when needed: nextOtherOf's drift baseline once nothing is
+	// current, and (below) the day number of a room that's marked ended.
+	var latestDone *store.Activity
+	if cur == nil {
+		latestDone, err = s.LatestDone(ctx, roomID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	nextOther, err := nextOtherOf(ctx, s, roomID, cur, latestDone, nextRows, loc)
+	if err != nil {
+		return nil, err
+	}
 	ss, err := siblingStatus(ctx, s, roomID)
 	if err != nil {
 		return nil, err
@@ -202,10 +244,76 @@ func RoomViewOf(ctx context.Context, s store.Store, roomID int64, lookahead int)
 	if err != nil {
 		return nil, err
 	}
+	var endedDay, nextDay int
+	if (dayEnded && latestDone != nil) || len(nextRows) > 0 {
+		rows, err := s.AllActivities(ctx)
+		if err != nil {
+			return nil, err
+		}
+		dayOf := dayIndexer(rows, loc)
+		if dayEnded && latestDone != nil {
+			endedDay = dayOf(latestDone.ScheduledStart)
+		}
+		if len(nextRows) > 0 {
+			nextDay = dayOf(nextRows[0].ScheduledStart)
+		}
+	}
 	return &RoomView{
 		RoomID: room.ID, RoomName: room.Name, Current: curDTO, NextUp: nextUp,
 		Counts: Counts{Done: done, Pending: pending}, CanRevert: cur != nil, SiblingStatus: ss,
-		Assignments: asg, DayEnded: dayEnded,
+		Assignments: asg, DayEnded: dayEnded, EndedDayNumber: endedDay, NextDayNumber: nextDay,
+		NextOther: nextOther,
+	}, nil
+}
+
+// nextOtherOf finds the next non-round logistics block (if any) strictly
+// between the current round ENDING and the next round starting, and shifts
+// its displayed times by the room's current drift: how late/early the room
+// is actually running, taken from whichever round is the freshest signal
+// (the running one's start delta, or else the last finished one's end
+// delta). The drift resets to 0 once the block falls on a different
+// calendar day than the anchor -- a new day starts fresh, it doesn't
+// inherit yesterday's delay. Nothing yet -> 0 drift, the originally
+// scheduled times.
+//
+// Anchoring on the current round's END (not its start) matters: a real WCIF
+// room schedule interleaves multiple event tracks running in parallel, so a
+// logistics block can be scheduled to START while an unrelated round is
+// still running (e.g. "Cube submission for 3x3x3 Multi-Blind" overlapping
+// "5x5x5 Round 1 Group 2") -- that's prep for a LATER round, not a break
+// after the current one, and anchoring on the start would wrongly surface
+// it as "next" the moment the overlapping round became current.
+func nextOtherOf(ctx context.Context, s store.Store, roomID int64, cur, latestDone *store.Activity, nextRounds []store.Activity, loc *time.Location) (*OtherActivityDTO, error) {
+	anchor := time.Time{}
+	var drift time.Duration
+	switch {
+	case cur != nil:
+		anchor = cur.ScheduledEnd
+		if cur.ActualStart != nil {
+			drift = cur.ActualStart.Sub(cur.ScheduledStart)
+		}
+	case latestDone != nil:
+		anchor = latestDone.ScheduledEnd
+		if latestDone.ActualEnd != nil {
+			drift = latestDone.ActualEnd.Sub(latestDone.ScheduledEnd)
+		}
+	}
+	other, err := s.NextOtherActivity(ctx, roomID, anchor)
+	if err != nil || other == nil {
+		return nil, err
+	}
+	if len(nextRounds) > 0 && !other.ScheduledStart.Before(nextRounds[0].ScheduledStart) {
+		return nil, nil // a real round comes first -- not "next" in any useful sense
+	}
+	if !anchor.IsZero() && !sameLocalDate(anchor, other.ScheduledStart, loc) {
+		drift = 0
+	}
+	drift = drift.Round(time.Minute)
+	return &OtherActivityDTO{
+		ActivityID: other.ID, Name: other.Name,
+		ScheduledStart: iso(other.ScheduledStart), ScheduledEnd: iso(other.ScheduledEnd),
+		ExpectedStart: iso(other.ScheduledStart.Add(drift)), ExpectedEnd: iso(other.ScheduledEnd.Add(drift)),
+		DriftMin: drift.Minutes(),
 	}, nil
 }
 

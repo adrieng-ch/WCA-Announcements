@@ -203,6 +203,9 @@ func Advance(ctx context.Context, s store.Store, roomID int64, expected *int64) 
 		if err := tx.AddAnnouncement(ctx, roomID, next.ID, "advance", t); err != nil {
 			return err
 		}
+		if err := autoStartDayIfEnded(ctx, tx, roomID, t); err != nil {
+			return err
+		}
 		ss, err := siblingStatus(ctx, tx, roomID)
 		if err != nil {
 			return err
@@ -239,6 +242,9 @@ func Finish(ctx context.Context, s store.Store, roomID int64, expected *int64) (
 			return err
 		}
 		if err := tx.AddAnnouncement(ctx, roomID, cur.ID, "finish", t); err != nil {
+			return err
+		}
+		if err := autoEndDayIfLast(ctx, tx, roomID, *cur, t); err != nil {
 			return err
 		}
 		res = &FinishResult{RoomID: roomID, FinishedActivityID: cur.ID, Name: cur.Name}

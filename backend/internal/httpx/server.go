@@ -70,6 +70,7 @@ func (s *Server) Router() http.Handler {
 		r.Get("/api/report", s.handleReport)
 		r.Get("/api/report.csv", s.handleReportCSV)
 		r.Get("/api/log.csv", s.handleLogCSV)
+		r.Get("/api/wcif.json", s.handleWCIFDownload)
 		r.Post("/api/rooms/{roomID}/{action}", s.requireOperator(s.handleRoomAction))
 		r.Patch("/api/activities/{id}/times", s.requireOperator(s.handleAdjustTimes))
 	})

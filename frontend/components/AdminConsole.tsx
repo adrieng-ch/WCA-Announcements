@@ -14,6 +14,7 @@ import {
   fmtHM,
   fromDatetimeLocal,
   human,
+  localDateKey,
   minsFromNow,
   minsSince,
   nowClock,
@@ -81,7 +82,21 @@ const Card = function Card({
   const pct = total
     ? ((r.counts.done + (r.current ? 0.5 : 0)) / total) * 100
     : 0;
-  const endOfDay = !r.next_up.length && r.current;
+  const nextRound = r.next_up[0];
+  const endOfDay = !r.next_up.length && r.current; // nothing left at all for this room
+  // Something (lunch, checkin, ... or just a new day) comes before the next
+  // round -- Finish (not Advance) so the room goes idle with its own real
+  // end-timestamp instead of jumping straight into the next round and
+  // stamping both events with the same click. Advance later gives that next
+  // round its own real start-timestamp, whenever it actually happens.
+  const hasBreak = Boolean(
+    !endOfDay &&
+      r.current &&
+      (r.next_other ||
+        (nextRound &&
+          localDateKey(r.current.scheduled_start, tz) !==
+            localDateKey(nextRound.scheduled_start, tz))),
+  );
   const expected = r.current?.activity_id ?? 0;
   const isFMC = r.current?.activity_code.startsWith("333fm") ?? false;
   const timer = useCountdown(
@@ -137,40 +152,6 @@ const Card = function Card({
     void doAction("revert");
   };
 
-  const [dayPending, setDayPending] = useState(false);
-  const doDayMark = useCallback(
-    async (action: "day_end" | "day_start") => {
-      setErr("");
-      setDayPending(true);
-      try {
-        await roomAction(r.room_id, action, expected);
-      } catch (e) {
-        setErr(e instanceof Error ? e.message : String(e));
-      } finally {
-        setDayPending(false);
-      }
-    },
-    [r.room_id, expected],
-  );
-
-  const dayControl = readOnly ? null : r.day_ended ? (
-    <button
-      onClick={() => void doDayMark("day_start")}
-      disabled={dayPending}
-      className="self-start rounded-md border border-neutral-300 px-2 py-1 text-[12px] font-semibold text-blue-600 disabled:opacity-40 dark:border-neutral-600 dark:text-blue-400"
-    >
-      {dayPending ? "…" : "Start next day"}
-    </button>
-  ) : (
-    <button
-      onClick={() => void doDayMark("day_end")}
-      disabled={dayPending}
-      className="self-start rounded-md border border-neutral-300 px-2 py-1 text-[12px] font-semibold text-neutral-500 disabled:opacity-40 dark:border-neutral-600 dark:text-neutral-400"
-    >
-      {dayPending ? "…" : "End day"}
-    </button>
-  );
-
   // Whole stage is finished for the day: drop the controls, keep only an undo.
   if (!r.current && r.counts.pending === 0 && total > 0) {
     return (
@@ -183,28 +164,68 @@ const Card = function Card({
             {r.room_name}
           </span>
           <span className="text-xs font-normal text-emerald-600 dark:text-emerald-500">
-            {r.day_ended ? "✓ day ended" : "✓ complete"}
+            ✓ complete
           </span>
         </h2>
         <div className="text-[12.5px] text-neutral-400">
           All {total} activities run.
         </div>
-        <div className="mt-1 flex gap-2">
-          {!readOnly && r.can_revert && (
-            <button
-              onClick={revertClick}
-              disabled={pending !== null}
-              className={`self-start rounded-md border px-2 py-1 text-[12px] font-semibold disabled:opacity-40 ${
-                armed
-                  ? "border-red-400 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400"
-                  : "border-neutral-300 text-neutral-500 dark:border-neutral-600 dark:text-neutral-400"
-              }`}
-            >
-              {pending === "revert" ? "…" : armed ? "Confirm undo" : "Undo last"}
-            </button>
-          )}
-          {dayControl}
+        {!readOnly && r.can_revert && (
+          <button
+            onClick={revertClick}
+            disabled={pending !== null}
+            className={`mt-1 self-start rounded-md border px-2 py-1 text-[12px] font-semibold disabled:opacity-40 ${
+              armed
+                ? "border-red-400 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400"
+                : "border-neutral-300 text-neutral-500 dark:border-neutral-600 dark:text-neutral-400"
+            }`}
+          >
+            {pending === "revert" ? "…" : armed ? "Confirm undo" : "Undo last"}
+          </button>
+        )}
+        {err && <div className="text-xs text-red-600">{err}</div>}
+      </div>
+    );
+  }
+
+  // Idle between rounds: the day was auto-marked ended (Finish on the last
+  // round of today), there's just a break (lunch, checkin, ...) before the
+  // next one, or this room hasn't run anything yet at all. Distinct from
+  // "complete" above, which means the room has nothing left at all.
+  // Advancing (below) gives the next round its own real start-timestamp,
+  // whenever it actually happens -- never inherited from whatever ran before.
+  if (!r.current && r.next_up.length) {
+    const next = r.next_up[0];
+    // Not just resuming after a same-day break -- actually starting a day
+    // (explicitly ended, or nothing's run here yet at all).
+    const startingDay = r.day_ended || r.counts.done === 0;
+    return (
+      <div
+        ref={cardRef}
+        className="flex scroll-mt-20 flex-col gap-1.5 rounded-xl border border-neutral-200 border-l-4 border-l-blue-500 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900"
+      >
+        <h2 className="flex items-baseline justify-between gap-2.5 text-[15px] font-semibold">
+          <span>{r.room_name}</span>
+          <span className="text-xs font-normal text-blue-600 dark:text-blue-400">
+            {r.day_ended
+              ? r.ended_day_number
+                ? `Day ${r.ended_day_number} ended`
+                : "Day ended"
+              : (r.next_other?.name ?? "Idle")}
+          </span>
+        </h2>
+        <div className="text-[12.5px] text-neutral-500">
+          Next up: <span className="font-semibold">{next.name}</span>{" "}
+          {fmtDay(next.scheduled_start, tz)} {fmtHM(next.scheduled_start, tz)}
         </div>
+        <button
+          data-advance
+          onClick={() => void doAction("advance")}
+          disabled={readOnly || pending !== null}
+          className="mt-1 self-start rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-40"
+        >
+          {pending === "advance" ? "…" : startingDay ? "Start day ▶" : "Advance ▶"}
+        </button>
         {err && <div className="text-xs text-red-600">{err}</div>}
       </div>
     );
@@ -304,7 +325,7 @@ const Card = function Card({
       <>
         <span className="font-semibold">{a.name}</span>{" "}
         {over ? (
-          <Tag tone="warn">{human(m)} overdue</Tag>
+          <Tag tone="warn">{human(m)} late</Tag>
         ) : (
           <span className="text-[12.5px] text-neutral-500">
             {fmtDay(a.scheduled_start, tz)} {fmtHM(a.scheduled_start, tz)}
@@ -384,21 +405,31 @@ const Card = function Card({
         </Row>
       )}
       <Row k="Next">{nextNode}</Row>
+      {r.next_other && (
+        <div className="text-[12.5px] italic text-neutral-500">
+          before that: {r.next_other.name} — expected{" "}
+          {fmtHM(r.next_other.expected_start, tz)}
+        </div>
+      )}
       <div className="min-h-[1.25em] text-[12.5px]">{sync}</div>
       <div className="mt-1 flex gap-2">
         <button
           data-advance
-          onClick={() => void doAction(endOfDay ? "finish" : "advance")}
+          onClick={() => void doAction(endOfDay || hasBreak ? "finish" : "advance")}
           disabled={
             readOnly || pending !== null || (!r.next_up.length && !endOfDay)
           }
-          className={`flex-1 rounded-lg px-3 py-3 text-sm font-semibold text-white transition-opacity disabled:opacity-40 sm:py-2.5 ${endOfDay ? "bg-emerald-600" : "bg-blue-600"}`}
+          className={`flex-1 rounded-lg px-3 py-3 text-sm font-semibold text-white transition-opacity disabled:opacity-40 sm:py-2.5 ${
+            endOfDay ? "bg-emerald-600" : hasBreak ? "bg-indigo-600" : "bg-blue-600"
+          }`}
         >
           {pending === "advance" || pending === "finish"
             ? "…"
             : endOfDay
               ? "Finish stage ✓"
-              : "Advance ▶"}
+              : hasBreak
+                ? "Finish ✓"
+                : "Advance ▶"}
         </button>
         <button
           onClick={revertClick}
@@ -412,16 +443,6 @@ const Card = function Card({
           {pending === "revert" ? "…" : armed ? "Confirm undo" : "Revert ↺"}
         </button>
       </div>
-      {(dayControl || r.day_ended) && (
-        <div className="flex items-center gap-2">
-          {r.day_ended && (
-            <span className="text-[12px] font-semibold text-emerald-600 dark:text-emerald-500">
-              ✓ day ended
-            </span>
-          )}
-          {dayControl}
-        </div>
-      )}
       {err && <div className="text-xs text-red-600">{err}</div>}
     </div>
   );
@@ -602,6 +623,13 @@ export function AdminConsole() {
         >
           Report
         </Link>
+        <a
+          href="/api/wcif.json"
+          className="text-sm text-blue-600 dark:text-blue-400"
+          title="the raw WCIF this competition was last loaded from, for debugging"
+        >
+          WCIF
+        </a>
         <Link
           href="/setup"
           className="text-sm text-blue-600 dark:text-blue-400"

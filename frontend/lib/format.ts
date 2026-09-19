@@ -29,6 +29,13 @@ export function nowClock(tz: string): string {
   return fmtHM(new Date().toISOString(), tz);
 }
 
+/** venue-local calendar date as "YYYY-MM-DD", for same-day comparisons */
+export function localDateKey(iso: string, tz: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(
+    new Date(iso),
+  );
+}
+
 export function minsFromNow(iso: string): number {
   return (new Date(iso).getTime() - Date.now()) / 60000;
 }
@@ -67,7 +74,7 @@ export function human(mins: number): string {
 export function soon(iso: string, win = 720): string {
   const m = minsFromNow(iso);
   if (Math.abs(m) > win) return "";
-  return m >= 0 ? `in ${human(m)}` : `${human(m)} overdue`;
+  return m >= 0 ? `in ${human(m)}` : `${human(m)} late`;
 }
 
 /** signed "+4m" / "-2m" / "0m" with a sign class */
