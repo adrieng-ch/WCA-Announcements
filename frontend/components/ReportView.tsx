@@ -310,7 +310,7 @@ function ActivityRows({
               {a.group_number != null && (
                 <span className="ml-1 text-neutral-500">G{a.group_number}</span>
               )}
-              {!a.ran && " — not run"}
+              {!a.ran && a.is_round && " — not run"}
             </Td>
             <Td>{`Day ${a.day_number} · ${a.scheduled_start_hm}`}</Td>
             <Td>
