@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  adjustDayMark,
   adjustTimes,
   ApiError,
   getSession,
@@ -60,6 +61,7 @@ const Card = function Card({
     "advance" | "finish" | "revert" | null
   >(null);
   const [editStart, setEditStart] = useState<string | null>(null); // datetime-local string while adjusting
+  const [editDayMark, setEditDayMark] = useState<string | null>(null);
   const armTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(armTimer.current), []);
 
@@ -77,6 +79,17 @@ const Card = function Card({
       setErr(e instanceof Error ? e.message : String(e));
     }
   }, [r, editStart]);
+
+  const saveDayMark = useCallback(async () => {
+    if (editDayMark == null) return;
+    setErr("");
+    try {
+      await adjustDayMark(r.room_id, fromDatetimeLocal(editDayMark));
+      setEditDayMark(null);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }, [r.room_id, editDayMark]);
 
   const total = r.counts.done + r.counts.pending + (r.current ? 1 : 0);
   const pct = total
@@ -218,6 +231,43 @@ const Card = function Card({
           Next up: <span className="font-semibold">{next.name}</span>{" "}
           {fmtDay(next.scheduled_start, tz)} {fmtHM(next.scheduled_start, tz)}
         </div>
+        {r.day_ended && r.day_ended_at && (
+          <div className="text-[12.5px] text-neutral-500">
+            ended {fmtHM(r.day_ended_at, tz)}
+            {editDayMark != null ? (
+              <span className="ml-1.5 inline-flex items-center gap-2">
+                <input
+                  type="datetime-local"
+                  value={editDayMark}
+                  onChange={(e) => setEditDayMark(e.target.value)}
+                  className="rounded border border-neutral-300 bg-white px-1 py-0.5 dark:border-neutral-600 dark:bg-neutral-800"
+                />
+                <button
+                  onClick={() => void saveDayMark()}
+                  className="font-semibold text-blue-600 dark:text-blue-400"
+                >
+                  save
+                </button>
+                <button
+                  onClick={() => setEditDayMark(null)}
+                  className="text-neutral-500"
+                >
+                  cancel
+                </button>
+              </span>
+            ) : (
+              !readOnly && (
+                <button
+                  onClick={() => setEditDayMark(toDatetimeLocal(r.day_ended_at!))}
+                  className="ml-1.5 text-blue-600 dark:text-blue-400"
+                  title="correct the recorded end-of-day time"
+                >
+                  adjust
+                </button>
+              )
+            )}
+          </div>
+        )}
         <button
           data-advance
           onClick={() => void doAction("advance")}
@@ -374,6 +424,14 @@ const Card = function Card({
         />
       </div>
       <Row k="Now">{nowNode}</Row>
+      {r.concurrent_others.length > 0 && (
+        <div className="text-[12.5px] italic text-neutral-500">
+          also open:{" "}
+          {r.concurrent_others
+            .map((o) => `${o.name} until ${fmtHM(o.expected_end, tz)}`)
+            .join(", ")}
+        </div>
+      )}
       {isFMC && r.current && (
         <Row k="Timer">
           {timer ? (

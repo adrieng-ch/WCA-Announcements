@@ -614,6 +614,54 @@ func (q *Queries) NextOtherActivity(ctx context.Context, arg NextOtherActivityPa
 	return i, err
 }
 
+const overlappingOtherActivities = `-- name: OverlappingOtherActivities :many
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, timer_started_at FROM activities
+WHERE room_id = $1 AND NOT is_round AND in_schedule
+  AND scheduled_start < $3 AND scheduled_end > $2
+ORDER BY scheduled_start
+`
+
+type OverlappingOtherActivitiesParams struct {
+	RoomID         int64
+	ScheduledStart time.Time
+	ScheduledEnd   time.Time
+}
+
+func (q *Queries) OverlappingOtherActivities(ctx context.Context, arg OverlappingOtherActivitiesParams) ([]Activity, error) {
+	rows, err := q.db.Query(ctx, overlappingOtherActivities, arg.RoomID, arg.ScheduledStart, arg.ScheduledEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Activity
+	for rows.Next() {
+		var i Activity
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.ActivityCode,
+			&i.Name,
+			&i.IsRound,
+			&i.RoundCode,
+			&i.GroupNumber,
+			&i.RoundName,
+			&i.ScheduledStart,
+			&i.ScheduledEnd,
+			&i.Status,
+			&i.ActualStart,
+			&i.ActualEnd,
+			&i.TimerStartedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const operatorLog = `-- name: OperatorLog :many
 SELECT r.name AS room, a.activity_code, a.name, an.action, an.occurred_at
 FROM announcements an
@@ -833,11 +881,26 @@ func (q *Queries) AddDayMark(ctx context.Context, arg AddDayMarkParams) error {
 	return err
 }
 
+const setDayMarkTime = `-- name: SetDayMarkTime :exec
+UPDATE day_marks SET occurred_at = $2 WHERE id = $1
+`
+
+type SetDayMarkTimeParams struct {
+	ID         int64
+	OccurredAt time.Time
+}
+
+func (q *Queries) SetDayMarkTime(ctx context.Context, arg SetDayMarkTimeParams) error {
+	_, err := q.db.Exec(ctx, setDayMarkTime, arg.ID, arg.OccurredAt)
+	return err
+}
+
 const dayMarksForRoom = `-- name: DayMarksForRoom :many
-SELECT room_id, action, occurred_at FROM day_marks WHERE room_id = $1 ORDER BY occurred_at, id
+SELECT id, room_id, action, occurred_at FROM day_marks WHERE room_id = $1 ORDER BY occurred_at, id
 `
 
 type DayMarksForRoomRow struct {
+	ID         int64
 	RoomID     int64
 	Action     string
 	OccurredAt time.Time
@@ -852,7 +915,7 @@ func (q *Queries) DayMarksForRoom(ctx context.Context, roomID int64) ([]DayMarks
 	var items []DayMarksForRoomRow
 	for rows.Next() {
 		var i DayMarksForRoomRow
-		if err := rows.Scan(&i.RoomID, &i.Action, &i.OccurredAt); err != nil {
+		if err := rows.Scan(&i.ID, &i.RoomID, &i.Action, &i.OccurredAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -864,10 +927,11 @@ func (q *Queries) DayMarksForRoom(ctx context.Context, roomID int64) ([]DayMarks
 }
 
 const allDayMarks = `-- name: AllDayMarks :many
-SELECT room_id, action, occurred_at FROM day_marks ORDER BY occurred_at, id
+SELECT id, room_id, action, occurred_at FROM day_marks ORDER BY occurred_at, id
 `
 
 type AllDayMarksRow struct {
+	ID         int64
 	RoomID     int64
 	Action     string
 	OccurredAt time.Time
@@ -882,7 +946,7 @@ func (q *Queries) AllDayMarks(ctx context.Context) ([]AllDayMarksRow, error) {
 	var items []AllDayMarksRow
 	for rows.Next() {
 		var i AllDayMarksRow
-		if err := rows.Scan(&i.RoomID, &i.Action, &i.OccurredAt); err != nil {
+		if err := rows.Scan(&i.ID, &i.RoomID, &i.Action, &i.OccurredAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -73,6 +73,7 @@ func (s *Server) Router() http.Handler {
 		r.Get("/api/wcif.json", s.handleWCIFDownload)
 		r.Post("/api/rooms/{roomID}/{action}", s.requireOperator(s.handleRoomAction))
 		r.Patch("/api/activities/{id}/times", s.requireOperator(s.handleAdjustTimes))
+		r.Patch("/api/rooms/{roomID}/day-mark", s.requireOperator(s.handleAdjustDayMark))
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(120 * time.Second))

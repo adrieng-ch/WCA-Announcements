@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"wcaannounce/internal/store"
 )
@@ -62,6 +63,57 @@ func TestDayMarksPerRoom(t *testing.T) {
 	}
 	if ends != 1 || starts != 1 {
 		t.Fatalf("want 1 day_end + 1 day_start in the operator log, got %d/%d", ends, starts)
+	}
+}
+
+func TestAdjustDayMark(t *testing.T) {
+	s := seeded(t)
+	ctx := context.Background()
+	rooms, _ := s.ListRooms(ctx)
+	roomA := rooms[0].ID
+
+	if _, err := AdjustDayMark(ctx, s, roomA, ptime(t, "2026-01-10T18:00:00Z").UTC()); !errors.Is(err, ErrNoDayMarks) {
+		t.Fatalf("want ErrNoDayMarks, got %v", err)
+	}
+
+	if _, err := MarkDayEnd(ctx, s, roomA); err != nil {
+		t.Fatalf("MarkDayEnd: %v", err)
+	}
+	corrected := ptime(t, "2026-01-10T18:32:00Z").UTC()
+	res, err := AdjustDayMark(ctx, s, roomA, corrected)
+	if err != nil {
+		t.Fatalf("AdjustDayMark: %v", err)
+	}
+	if res.Action != "day_end" {
+		t.Fatalf("Action = %q, want day_end", res.Action)
+	}
+
+	view, err := RoomViewOf(ctx, s, roomA, 3)
+	if err != nil {
+		t.Fatalf("RoomViewOf: %v", err)
+	}
+	if view.DayEndedAt == nil || *view.DayEndedAt != iso(corrected) {
+		t.Fatalf("DayEndedAt = %v, want %s", view.DayEndedAt, iso(corrected))
+	}
+	// Must be a real (possibly empty) slice, not nil -- json.Marshal renders
+	// a nil slice as `null`, which crashes frontend code expecting `[]`.
+	if view.ConcurrentOthers == nil {
+		t.Fatal("ConcurrentOthers is nil, want an empty slice (would serialize as JSON null)")
+	}
+
+	// the corrected time shows up in the report too, not just live state.
+	rep, err := ScheduleReport(ctx, s, time.Time{})
+	if err != nil {
+		t.Fatalf("ScheduleReport: %v", err)
+	}
+	found := false
+	for _, e := range rep.OperatorLog {
+		if e.Action == "day_end" && e.OccurredAtUTC == iso(corrected) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("corrected day_end time not reflected in the report's operator log")
 	}
 }
 

@@ -102,6 +102,25 @@ export async function adjustTimes(
   return body as Record<string, unknown>;
 }
 
+export async function adjustDayMark(
+  roomId: number,
+  occurredAt: string,
+): Promise<Record<string, unknown>> {
+  const res = await fetch(`/api/rooms/${roomId}/day-mark`, {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ occurred_at: occurredAt }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok)
+    throw new ApiError(
+      (body as { error?: string }).error ?? `HTTP ${res.status}`,
+      res.status,
+    );
+  return body as Record<string, unknown>;
+}
+
 export interface ReconcileResult {
   added: number;
   updated: number;

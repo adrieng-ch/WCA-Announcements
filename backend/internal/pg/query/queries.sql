@@ -62,6 +62,14 @@ SELECT * FROM activities
 WHERE room_id = $1 AND NOT is_round AND in_schedule AND scheduled_start >= $2
 ORDER BY scheduled_start LIMIT 1;
 
+-- name: OverlappingOtherActivities :many
+-- Non-round logistics blocks running in PARALLEL with [$2, $3) -- a
+-- different event's prep alongside the current round, not a "next" gap.
+SELECT * FROM activities
+WHERE room_id = $1 AND NOT is_round AND in_schedule
+  AND scheduled_start < $3 AND scheduled_end > $2
+ORDER BY scheduled_start;
+
 -- name: GroupActivityIDs :many
 SELECT id FROM activities
 WHERE room_id = $1 AND round_code = $2 AND group_number IS NOT NULL
@@ -162,7 +170,10 @@ ORDER BY role, station NULLS LAST, person_name;
 INSERT INTO day_marks (room_id, action, occurred_at) VALUES ($1, $2, $3);
 
 -- name: DayMarksForRoom :many
-SELECT room_id, action, occurred_at FROM day_marks WHERE room_id = $1 ORDER BY occurred_at, id;
+SELECT id, room_id, action, occurred_at FROM day_marks WHERE room_id = $1 ORDER BY occurred_at, id;
 
 -- name: AllDayMarks :many
-SELECT room_id, action, occurred_at FROM day_marks ORDER BY occurred_at, id;
+SELECT id, room_id, action, occurred_at FROM day_marks ORDER BY occurred_at, id;
+
+-- name: SetDayMarkTime :exec
+UPDATE day_marks SET occurred_at = $2 WHERE id = $1;

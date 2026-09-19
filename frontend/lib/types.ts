@@ -49,9 +49,11 @@ export interface RoomView {
   sibling_status: SiblingStatus;
   assignments: Assignments | null;
   day_ended: boolean;
+  day_ended_at?: string;
   ended_day_number?: number;
   next_day_number?: number;
   next_other: OtherActivity | null;
+  concurrent_others: OtherActivity[];
 }
 
 // A non-round schedule block (lunch, checkin, ...): informational only,

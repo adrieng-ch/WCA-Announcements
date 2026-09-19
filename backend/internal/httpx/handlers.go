@@ -422,6 +422,47 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, rep)
 }
 
+// ---- PATCH /api/rooms/{roomID}/day-mark ----
+
+// handleAdjustDayMark corrects the timestamp of a room's most recent
+// day_end/day_start mark (see engine.AdjustDayMark) -- e.g. Finish
+// auto-marked the day ended a few minutes after it actually happened.
+func (s *Server) handleAdjustDayMark(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "roomID"), 10, 64)
+	if err != nil {
+		writeErr(w, 400, "bad room id")
+		return
+	}
+	var body struct {
+		OccurredAt *string `json:"occurred_at"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, 400, "bad body")
+		return
+	}
+	at, err := parseOptTime(body.OccurredAt)
+	if err != nil {
+		writeErr(w, 400, "occurred_at: "+err.Error())
+		return
+	}
+	if at == nil {
+		writeErr(w, 400, "occurred_at is required")
+		return
+	}
+	res, err := engine.AdjustDayMark(r.Context(), s.store, id, *at)
+	if err != nil {
+		if errors.Is(err, engine.ErrNoDayMarks) {
+			writeErr(w, 409, err.Error())
+			return
+		}
+		writeErr(w, 500, err.Error())
+		return
+	}
+	slog.InfoContext(r.Context(), "day mark adjusted", "room", id, "occurred_at", body.OccurredAt, s.actor(r))
+	s.broadcastState(context.Background())
+	writeOK(w, res)
+}
+
 func (s *Server) fileName(ctx context.Context, kind, ext string) string {
 	meta, _ := s.store.Meta(ctx)
 	comp := meta["competition_id"]

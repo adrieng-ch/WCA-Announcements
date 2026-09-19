@@ -172,6 +172,11 @@ func TestNextOtherIgnoresParallelTrackOverlap(t *testing.T) {
 	if view.NextOther != nil {
 		t.Fatalf("cube submission overlaps the current round -- should not surface as NextOther, got %+v", *view.NextOther)
 	}
+	// It's not a "next" gap, but it's still relevant right now -- must show
+	// up as a concurrent activity instead of vanishing entirely.
+	if len(view.ConcurrentOthers) != 1 || view.ConcurrentOthers[0].Name != cubeSubmission.Name {
+		t.Fatalf("want cube submission listed as a concurrent activity, got %+v", view.ConcurrentOthers)
+	}
 }
 
 // A logistics block scheduled on a NEW day shouldn't inherit the previous

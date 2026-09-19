@@ -26,6 +26,7 @@ import (
 var (
 	ErrDayAlreadyEnded = errors.New("this stage's day is already marked ended")
 	ErrDayNotEnded     = errors.New("this stage's day is not currently marked ended")
+	ErrNoDayMarks      = errors.New("this stage has no end/start-of-day mark yet")
 )
 
 func loadLoc(meta map[string]string) *time.Location {
@@ -127,6 +128,31 @@ func MarkDayEnd(ctx context.Context, s store.Store, roomID int64) (*DayMarkResul
 
 func MarkDayStart(ctx context.Context, s store.Store, roomID int64) (*DayMarkResult, error) {
 	return markDay(ctx, s, roomID, "day_start", false)
+}
+
+// AdjustDayMark corrects the timestamp of a room's most recent day_end/
+// day_start mark (e.g. Finish auto-marked the day ended a few minutes late).
+// Whichever mark is last -- an end or a start -- is the one adjusted; there's
+// no separate "which one did you mean", since only the last one is ever
+// user-visible (as DayEndedAt on the idle-room card) or worth correcting.
+func AdjustDayMark(ctx context.Context, s store.Store, roomID int64, at time.Time) (*DayMarkResult, error) {
+	var res *DayMarkResult
+	err := s.WithTx(ctx, func(tx store.Store) error {
+		marks, err := tx.DayMarksForRoom(ctx, roomID)
+		if err != nil {
+			return err
+		}
+		if len(marks) == 0 {
+			return ErrNoDayMarks
+		}
+		last := marks[len(marks)-1]
+		if err := tx.SetDayMarkTime(ctx, last.ID, at); err != nil {
+			return err
+		}
+		res = &DayMarkResult{RoomID: roomID, Action: last.Action, OccurredAt: iso(at)}
+		return nil
+	})
+	return res, err
 }
 
 func markDay(ctx context.Context, s store.Store, roomID int64, action string, wantEnded bool) (*DayMarkResult, error) {

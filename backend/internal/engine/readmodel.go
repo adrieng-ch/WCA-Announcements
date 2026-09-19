@@ -69,6 +69,13 @@ type RoomView struct {
 	// NextOther: the next logistics block (lunch, checkin, ...) before the
 	// next round, if any -- informational only, never a pointer candidate.
 	NextOther *OtherActivityDTO `json:"next_other"`
+	// ConcurrentOthers: logistics blocks running in PARALLEL with Current
+	// (e.g. cube submission for a later round's event) -- never a "next" gap,
+	// see concurrentOthersOf.
+	ConcurrentOthers []OtherActivityDTO `json:"concurrent_others"`
+	// DayEndedAt: when the last day_end mark for this room was logged, valid
+	// only when DayEnded is true. Adjustable, see PATCH /api/rooms/{id}/day-mark.
+	DayEndedAt *string `json:"day_ended_at,omitempty"`
 }
 
 // OtherActivityDTO is a non-round schedule block, shifted by the room's
@@ -229,6 +236,10 @@ func RoomViewOf(ctx context.Context, s store.Store, roomID int64, lookahead int)
 	if err != nil {
 		return nil, err
 	}
+	concurrentOthers, err := concurrentOthersOf(ctx, s, roomID, cur, loc)
+	if err != nil {
+		return nil, err
+	}
 	ss, err := siblingStatus(ctx, s, roomID)
 	if err != nil {
 		return nil, err
@@ -240,18 +251,23 @@ func RoomViewOf(ctx context.Context, s store.Store, roomID int64, lookahead int)
 			return nil, err
 		}
 	}
-	dayEnded, err := RoomDayEnded(ctx, s, roomID)
+	marks, err := s.DayMarksForRoom(ctx, roomID)
 	if err != nil {
 		return nil, err
 	}
+	isDayEnded := dayEnded(marks)
+	var dayEndedAt *string
+	if isDayEnded {
+		dayEndedAt = isop(&marks[len(marks)-1].OccurredAt)
+	}
 	var endedDay, nextDay int
-	if (dayEnded && latestDone != nil) || len(nextRows) > 0 {
+	if (isDayEnded && latestDone != nil) || len(nextRows) > 0 {
 		rows, err := s.AllActivities(ctx)
 		if err != nil {
 			return nil, err
 		}
 		dayOf := dayIndexer(rows, loc)
-		if dayEnded && latestDone != nil {
+		if isDayEnded && latestDone != nil {
 			endedDay = dayOf(latestDone.ScheduledStart)
 		}
 		if len(nextRows) > 0 {
@@ -261,8 +277,8 @@ func RoomViewOf(ctx context.Context, s store.Store, roomID int64, lookahead int)
 	return &RoomView{
 		RoomID: room.ID, RoomName: room.Name, Current: curDTO, NextUp: nextUp,
 		Counts: Counts{Done: done, Pending: pending}, CanRevert: cur != nil, SiblingStatus: ss,
-		Assignments: asg, DayEnded: dayEnded, EndedDayNumber: endedDay, NextDayNumber: nextDay,
-		NextOther: nextOther,
+		Assignments: asg, DayEnded: isDayEnded, EndedDayNumber: endedDay, NextDayNumber: nextDay,
+		NextOther: nextOther, ConcurrentOthers: concurrentOthers, DayEndedAt: dayEndedAt,
 	}, nil
 }
 
@@ -305,16 +321,48 @@ func nextOtherOf(ctx context.Context, s store.Store, roomID int64, cur, latestDo
 	if len(nextRounds) > 0 && !other.ScheduledStart.Before(nextRounds[0].ScheduledStart) {
 		return nil, nil // a real round comes first -- not "next" in any useful sense
 	}
+	dto := otherDTO(*other, anchor, drift, loc)
+	return &dto, nil
+}
+
+// otherDTO shifts a logistics block's displayed times by `drift`, resetting
+// to 0 if the block falls on a different calendar day than `anchor` -- a new
+// day starts fresh, it doesn't inherit the previous day's delay.
+func otherDTO(other store.Activity, anchor time.Time, drift time.Duration, loc *time.Location) OtherActivityDTO {
 	if !anchor.IsZero() && !sameLocalDate(anchor, other.ScheduledStart, loc) {
 		drift = 0
 	}
 	drift = drift.Round(time.Minute)
-	return &OtherActivityDTO{
+	return OtherActivityDTO{
 		ActivityID: other.ID, Name: other.Name,
 		ScheduledStart: iso(other.ScheduledStart), ScheduledEnd: iso(other.ScheduledEnd),
 		ExpectedStart: iso(other.ScheduledStart.Add(drift)), ExpectedEnd: iso(other.ScheduledEnd.Add(drift)),
 		DriftMin: drift.Minutes(),
-	}, nil
+	}
+}
+
+// concurrentOthersOf finds logistics blocks running in PARALLEL with the
+// current round (e.g. "Cube submission for 3x3x3 Multi-Blind" overlapping
+// "5x5x5 Round 1 Group 2") -- these aren't a "next" gap (see nextOtherOf)
+// since they don't block the room's own round sequence, but they're still
+// relevant right now and should be visible somewhere.
+func concurrentOthersOf(ctx context.Context, s store.Store, roomID int64, cur *store.Activity, loc *time.Location) ([]OtherActivityDTO, error) {
+	if cur == nil {
+		return []OtherActivityDTO{}, nil // never null in the JSON -- the frontend doesn't guard against it
+	}
+	overlapping, err := s.OverlappingOtherActivities(ctx, roomID, cur.ScheduledStart, cur.ScheduledEnd)
+	if err != nil {
+		return nil, err
+	}
+	var drift time.Duration
+	if cur.ActualStart != nil {
+		drift = cur.ActualStart.Sub(cur.ScheduledStart)
+	}
+	out := make([]OtherActivityDTO, 0, len(overlapping))
+	for _, o := range overlapping {
+		out = append(out, otherDTO(o, cur.ScheduledStart, drift, loc))
+	}
+	return out, nil
 }
 
 func assignmentsOf(ctx context.Context, s store.Store, activityID int64) (*Assignments, error) {

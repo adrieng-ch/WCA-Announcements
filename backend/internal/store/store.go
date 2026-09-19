@@ -67,6 +67,7 @@ type LastAction struct {
 // DayMark is a per-room "end of day" / "start of day" marker -- tied to a
 // room but no particular activity, see migration 0005_day_marks.sql.
 type DayMark struct {
+	ID         int64
 	RoomID     int64
 	Action     string // day_end | day_start
 	OccurredAt time.Time
@@ -100,6 +101,10 @@ type Store interface {
 	// checkin, ...) at or after `after` -- display-only, never a pointer
 	// candidate. Nil if none.
 	NextOtherActivity(ctx context.Context, roomID int64, after time.Time) (*Activity, error)
+	// OverlappingOtherActivities are non-round logistics blocks running in
+	// PARALLEL with [start, end) -- a different event's prep happening
+	// alongside the current round, not a "next" gap.
+	OverlappingOtherActivities(ctx context.Context, roomID int64, start, end time.Time) ([]Activity, error)
 	Counts(ctx context.Context, roomID int64) (done, pending int, err error)
 	GroupActivityIDs(ctx context.Context, roomID int64, roundCode string) ([]int64, error)
 	SyncGroupID(ctx context.Context, roomID int64, roundCode string) (int64, bool, error)
@@ -121,6 +126,7 @@ type Store interface {
 	SetActualTimes(ctx context.Context, activityID int64, start, end *time.Time) error
 	SetTimerStart(ctx context.Context, activityID int64, at *time.Time) error // nil clears it
 	AddDayMark(ctx context.Context, roomID int64, action string, at time.Time) error
+	SetDayMarkTime(ctx context.Context, id int64, at time.Time) error
 
 	// ---- reconcile (mid-competition schedule edits) ----
 	UpdateActivitySchedule(ctx context.Context, a Activity) error // schedule fields only; keeps status/actuals; in_schedule -> true

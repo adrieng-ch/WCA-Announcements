@@ -57,6 +57,13 @@ export function StageDisplay({ roomId }: { roomId: number }) {
           {a.group_label}
         </span>,
       );
+    for (const o of room.concurrent_others) {
+      chips.push(
+        <span key={`co-${o.activity_id}`} className={chip}>
+          {o.name} until {fmtHM(o.expected_end, tz)}
+        </span>,
+      );
+    }
     if (a.actual_start) {
       chips.push(
         <span key="run" className={chip}>
@@ -112,21 +119,30 @@ export function StageDisplay({ roomId }: { roomId: number }) {
       );
     }
   } else if (room) {
-    // The wall clock reaching the next round's calendar date wins over
-    // "Day N ended" -- ticks forward with `clock` above, no interaction
-    // needed, so an overnight TV feed flips on its own at midnight.
+    // A genuine break (lunch, checkin, ...) always wins -- it's more
+    // specific than any day-transition framing, and "today" trivially
+    // satisfies the day check below any time the next round is later the
+    // SAME day, which a same-day lunch always is.
+    //
+    // Otherwise, the wall clock reaching the next round's calendar date
+    // wins over "Day N ended" -- ticks forward with `clock` above, no
+    // interaction needed, so an overnight TV feed flips on its own at
+    // midnight. Gated on actually starting a day (ended, or nothing run
+    // yet here at all), not just "next round happens to be today or later".
     const nextRound = room.next_up[0];
+    const startingDay = room.day_ended || room.counts.done === 0;
     const newDayHasArrived =
+      startingDay &&
       Boolean(nextRound) &&
       Boolean(room.next_day_number) &&
       localDateKey(new Date().toISOString(), tz) >=
         localDateKey(nextRound.scheduled_start, tz);
-    now = newDayHasArrived
-      ? `Start of Day ${room.next_day_number}`
-      : room.day_ended
-        ? `Day ${room.ended_day_number ?? ""} ended`.trim()
-        : room.next_other
-          ? room.next_other.name
+    now = room.next_other
+      ? room.next_other.name
+      : newDayHasArrived
+        ? `Start of Day ${room.next_day_number}`
+        : room.day_ended
+          ? `Day ${room.ended_day_number ?? ""} ended`.trim()
           : room.counts.pending
             ? "Waiting to begin"
             : "Day complete";

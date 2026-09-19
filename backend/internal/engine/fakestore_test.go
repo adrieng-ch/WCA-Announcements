@@ -198,6 +198,16 @@ func (f *fakeStore) NextOtherActivity(ctx context.Context, roomID int64, after t
 	return nil, nil
 }
 
+func (f *fakeStore) OverlappingOtherActivities(ctx context.Context, roomID int64, start, end time.Time) ([]store.Activity, error) {
+	var out []store.Activity
+	for _, a := range f.roomActs(roomID) {
+		if !a.IsRound && f.inScheduleOf(a.ID) && a.ScheduledStart.Before(end) && a.ScheduledEnd.After(start) {
+			out = append(out, *a)
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeStore) GroupActivityIDs(ctx context.Context, roomID int64, roundCode string) ([]int64, error) {
 	var out []int64
 	for _, a := range f.roomActs(roomID) {
@@ -395,7 +405,19 @@ func (f *fakeStore) AssignmentsForActivity(ctx context.Context, activityID int64
 }
 
 func (f *fakeStore) AddDayMark(ctx context.Context, roomID int64, action string, at time.Time) error {
-	f.dayMarks = append(f.dayMarks, store.DayMark{RoomID: roomID, Action: action, OccurredAt: at})
+	f.dayMarks = append(f.dayMarks, store.DayMark{
+		ID: int64(len(f.dayMarks) + 1), RoomID: roomID, Action: action, OccurredAt: at,
+	})
+	return nil
+}
+
+func (f *fakeStore) SetDayMarkTime(ctx context.Context, id int64, at time.Time) error {
+	for i := range f.dayMarks {
+		if f.dayMarks[i].ID == id {
+			f.dayMarks[i].OccurredAt = at
+			return nil
+		}
+	}
 	return nil
 }
 

@@ -243,6 +243,20 @@ func (s *Store) NextOtherActivity(ctx context.Context, roomID int64, after time.
 	return &v, nil
 }
 
+func (s *Store) OverlappingOtherActivities(ctx context.Context, roomID int64, start, end time.Time) ([]store.Activity, error) {
+	rows, err := s.q.OverlappingOtherActivities(ctx, db.OverlappingOtherActivitiesParams{
+		RoomID: roomID, ScheduledStart: start, ScheduledEnd: end,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.Activity, 0, len(rows))
+	for _, a := range rows {
+		out = append(out, toActivity(a, ""))
+	}
+	return out, nil
+}
+
 func (s *Store) GroupActivityIDs(ctx context.Context, roomID int64, roundCode string) ([]int64, error) {
 	rc := roundCode
 	return s.q.GroupActivityIDs(ctx, db.GroupActivityIDsParams{RoomID: roomID, RoundCode: &rc})
@@ -393,6 +407,10 @@ func (s *Store) AddDayMark(ctx context.Context, roomID int64, action string, at 
 	return s.q.AddDayMark(ctx, db.AddDayMarkParams{RoomID: roomID, Action: action, OccurredAt: at})
 }
 
+func (s *Store) SetDayMarkTime(ctx context.Context, id int64, at time.Time) error {
+	return s.q.SetDayMarkTime(ctx, db.SetDayMarkTimeParams{ID: id, OccurredAt: at})
+}
+
 func (s *Store) DayMarksForRoom(ctx context.Context, roomID int64) ([]store.DayMark, error) {
 	rows, err := s.q.DayMarksForRoom(ctx, roomID)
 	if err != nil {
@@ -400,7 +418,7 @@ func (s *Store) DayMarksForRoom(ctx context.Context, roomID int64) ([]store.DayM
 	}
 	out := make([]store.DayMark, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, store.DayMark{RoomID: r.RoomID, Action: r.Action, OccurredAt: r.OccurredAt})
+		out = append(out, store.DayMark{ID: r.ID, RoomID: r.RoomID, Action: r.Action, OccurredAt: r.OccurredAt})
 	}
 	return out, nil
 }
@@ -412,7 +430,7 @@ func (s *Store) AllDayMarks(ctx context.Context) ([]store.DayMark, error) {
 	}
 	out := make([]store.DayMark, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, store.DayMark{RoomID: r.RoomID, Action: r.Action, OccurredAt: r.OccurredAt})
+		out = append(out, store.DayMark{ID: r.ID, RoomID: r.RoomID, Action: r.Action, OccurredAt: r.OccurredAt})
 	}
 	return out, nil
 }
