@@ -42,7 +42,7 @@ export function StageDisplay({ roomId }: { roomId: number }) {
   );
 
   const chip =
-    "rounded-full border border-neutral-700 bg-neutral-900 px-3 py-1 text-[0.82em] text-neutral-300 whitespace-nowrap";
+    "rounded-full border border-neutral-700 bg-neutral-900 px-4 py-1.5 text-[clamp(15px,1.6vw,22px)] font-medium text-neutral-200 whitespace-nowrap";
 
   let now: React.ReactNode = "—";
   const chips: React.ReactNode[] = [];
@@ -174,11 +174,11 @@ export function StageDisplay({ roomId }: { roomId: number }) {
     return (
       <div className="relative flex h-screen flex-col items-center justify-center gap-[3vh] overflow-hidden bg-neutral-950 px-[6vw] text-center text-neutral-50">
         {status === "reconnecting" && (
-          <div className="absolute inset-x-0 top-0 z-20 bg-amber-500 py-1 text-center text-[0.78em] font-semibold text-neutral-950">
+          <div className="absolute inset-x-0 top-0 z-20 bg-amber-500 py-1.5 text-center text-[clamp(14px,1.4vw,20px)] font-semibold text-neutral-950">
             Reconnecting to the live feed — this board may be out of date
           </div>
         )}
-        <div className="absolute left-[4vw] top-[3vh] text-[1.1em] font-bold tracking-tight text-neutral-500">
+        <div className="absolute left-[4vw] top-[3vh] text-[clamp(16px,1.8vw,26px)] font-bold tracking-tight text-neutral-500">
           {room?.room_name ?? "—"}
         </div>
         <div>
@@ -205,18 +205,18 @@ export function StageDisplay({ roomId }: { roomId: number }) {
   return (
     <div className="relative grid h-screen grid-rows-[auto_1fr_auto] overflow-hidden bg-neutral-950 text-neutral-50">
       {status === "reconnecting" && (
-        <div className="absolute inset-x-0 top-0 z-20 bg-amber-500 py-1 text-center text-[0.78em] font-semibold text-neutral-950">
+        <div className="absolute inset-x-0 top-0 z-20 bg-amber-500 py-1.5 text-center text-[clamp(14px,1.4vw,20px)] font-semibold text-neutral-950">
           Reconnecting to the live feed — this board may be out of date
         </div>
       )}
       <header className="flex items-center justify-between border-b border-neutral-800 px-[4vw] py-[2.4vh]">
-        <span className="text-[1.5em] font-bold tracking-tight">
+        <span className="text-[clamp(22px,2.6vw,38px)] font-bold tracking-tight">
           {room?.room_name ?? "—"}
         </span>
-        <span className="flex items-center gap-2 text-[1.1em] tabular-nums text-neutral-400">
+        <span className="flex items-center gap-3 text-[clamp(16px,1.8vw,26px)] tabular-nums text-neutral-300">
           {clock}
           <span
-            className={`h-2.5 w-2.5 rounded-full ${status === "live" ? "bg-emerald-500" : "bg-red-500"}`}
+            className={`h-3 w-3 rounded-full ${status === "live" ? "bg-emerald-500" : "bg-red-500"}`}
             title="live connection"
           />
         </span>
@@ -224,7 +224,7 @@ export function StageDisplay({ roomId }: { roomId: number }) {
 
       <main className="flex w-full flex-col justify-center gap-[5vh] self-center overflow-y-auto px-[6vw] py-[3vh]">
         <section>
-          <div className="mb-2 text-[0.68em] uppercase tracking-[0.3em] text-neutral-500">
+          <div className="mb-2 text-[clamp(13px,1vw,17px)] uppercase tracking-[0.25em] text-neutral-500">
             {room?.current?.is_round ? "On stage now" : "Now"}
           </div>
           <div
@@ -233,10 +233,10 @@ export function StageDisplay({ roomId }: { roomId: number }) {
             {now}
           </div>
           {chips.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2.5">{chips}</div>
+            <div className="mt-4 flex flex-wrap gap-3">{chips}</div>
           )}
           {bar && (
-            <div className="mt-4 h-1.5 max-w-[min(70vw,900px)] overflow-hidden rounded bg-neutral-800">
+            <div className="mt-4 h-2 max-w-[min(70vw,900px)] overflow-hidden rounded bg-neutral-800">
               <div
                 className={`h-full transition-[width] duration-500 ${bar.over ? "bg-amber-400" : "bg-blue-500"}`}
                 style={{ width: `${bar.pct}%` }}
@@ -248,25 +248,25 @@ export function StageDisplay({ roomId }: { roomId: number }) {
         <Assignments a={room?.assignments ?? null} />
 
         <section>
-          <div className="mb-2 text-[0.68em] uppercase tracking-[0.3em] text-neutral-500">
+          <div className="mb-2 text-[clamp(13px,1vw,17px)] uppercase tracking-[0.25em] text-neutral-500">
             Coming up
           </div>
           <ul>
             {room?.next_other && (
-              <li className="flex items-baseline gap-6 border-t border-neutral-800 py-2.5 text-[1.02em] italic text-neutral-400">
-                <span className="min-w-[6.4em] tabular-nums text-neutral-500">
+              <li className="flex items-baseline gap-6 border-t border-neutral-800 py-3 text-[clamp(17px,1.7vw,24px)] italic text-neutral-300">
+                <span className="min-w-[5.2em] tabular-nums text-neutral-400">
                   {fmtHM(room.next_other.expected_start, tz)}
                 </span>
                 <span>{room.next_other.name}</span>
                 {room.next_other.drift_min !== 0 && (
-                  <span className="ml-auto text-[0.8em] text-neutral-500">
+                  <span className="ml-auto text-[0.75em] text-neutral-500">
                     {room.next_other.drift_min > 0 ? "running late" : "running early"}
                   </span>
                 )}
               </li>
             )}
             {(room?.next_up ?? []).length === 0 && !room?.next_other && (
-              <li className="border-t border-neutral-800 py-2.5 text-neutral-500">
+              <li className="border-t border-neutral-800 py-3 text-[clamp(17px,1.7vw,24px)] text-neutral-500">
                 Nothing scheduled after this.
               </li>
             )}
@@ -275,10 +275,10 @@ export function StageDisplay({ roomId }: { roomId: number }) {
               return (
                 <li
                   key={a.activity_id}
-                  className={`flex items-baseline gap-6 border-t border-neutral-800 py-2.5 ${i === 0 ? "text-[1.15em] font-semibold text-neutral-50" : "text-[1.02em] text-neutral-400"}`}
+                  className={`flex items-baseline gap-6 border-t border-neutral-800 py-3 ${i === 0 ? "text-[clamp(22px,2.3vw,32px)] font-semibold text-neutral-50" : "text-[clamp(17px,1.7vw,24px)] text-neutral-300"}`}
                 >
-                  <span className="min-w-[6.4em] tabular-nums text-neutral-500">
-                    <span className="mr-1.5 text-[0.85em] uppercase tracking-wider opacity-70">
+                  <span className="min-w-[5.2em] tabular-nums text-neutral-400">
+                    <span className="mr-1.5 text-[0.7em] uppercase tracking-wider opacity-70">
                       {fmtDay(a.scheduled_start, tz)}
                     </span>
                     {fmtHM(a.scheduled_start, tz)}
@@ -286,7 +286,7 @@ export function StageDisplay({ roomId }: { roomId: number }) {
                   <span>{a.name}</span>
                   {rel && (
                     <span
-                      className={`ml-auto text-[0.8em] ${rel.includes("late") ? "text-amber-400" : "text-neutral-500"}`}
+                      className={`ml-auto text-[0.7em] ${rel.includes("late") ? "text-amber-400" : "text-neutral-500"}`}
                     >
                       {rel}
                     </span>
@@ -299,7 +299,7 @@ export function StageDisplay({ roomId }: { roomId: number }) {
       </main>
 
       <footer
-        className={`flex min-h-[3.2em] items-center border-t border-neutral-800 px-[4vw] py-[2.4vh] text-[1em] ${footer?.cls ?? "text-neutral-600"}`}
+        className={`flex min-h-[3.2em] items-center border-t border-neutral-800 px-[4vw] py-[2.4vh] text-[clamp(16px,1.6vw,22px)] font-medium ${footer?.cls ?? "text-neutral-600"}`}
       >
         {footer?.text ?? ""}
       </footer>
@@ -307,19 +307,19 @@ export function StageDisplay({ roomId }: { roomId: number }) {
   );
 }
 
-// Who's on this group right now: competitors (with station numbers) plus the
-// scramble/run crew. Judges are dropped server-side. Renders nothing when the
-// current activity carries no assignments (round-granularity schedules).
+// Scramble/run crew for the current group -- deliberately NOT the
+// competitor list (that's not wanted on this view). Judges are dropped
+// server-side. Renders nothing when the current activity carries no
+// assignments (round-granularity schedules).
 function Assignments({ a }: { a: AssignmentData | null }) {
   if (!a) return null;
-  const { competitors, scramblers, runners } = a;
-  if (competitors.length + scramblers.length + runners.length === 0)
-    return null;
+  const { scramblers, runners } = a;
+  if (scramblers.length + runners.length === 0) return null;
 
   const crew = (label: string, people: { name: string }[]) =>
     people.length === 0 ? null : (
       <span>
-        <span className="mr-2 text-[0.82em] uppercase tracking-[0.2em] text-neutral-600">
+        <span className="mr-2 text-[0.75em] uppercase tracking-[0.2em] text-neutral-500">
           {label}
         </span>
         {people.map((p) => p.name).join(" · ")}
@@ -328,14 +328,10 @@ function Assignments({ a }: { a: AssignmentData | null }) {
 
   return (
     <section>
-      {(scramblers.length > 0 || runners.length > 0) && (
-        <div
-          className={`flex flex-wrap gap-x-10 gap-y-1 text-[clamp(13px,1.2vw,17px)] text-neutral-400 ${competitors.length > 0 ? "mt-3" : ""}`}
-        >
-          {crew("Scrambling", scramblers)}
-          {crew("Running", runners)}
-        </div>
-      )}
+      <div className="flex flex-wrap gap-x-10 gap-y-1 text-[clamp(14px,1.3vw,19px)] text-neutral-400">
+        {crew("Scrambling", scramblers)}
+        {crew("Running", runners)}
+      </div>
     </section>
   );
 }
