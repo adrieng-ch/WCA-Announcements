@@ -19,7 +19,7 @@ function Delta({ v }: { v: number | null }) {
 
 function num(v: number | null, unit = "") {
   return v === null || v === undefined ? (
-    <span className="text-neutral-500">—</span>
+    <span className="text-neutral-500">·</span>
   ) : (
     `${v}${unit}`
   );
@@ -29,7 +29,7 @@ function signed(v: number, unit = "m"): string {
   return `${v > 0 ? "+" : ""}${v}${unit}`;
 }
 
-/** "Day 2 · 09:15" — day omitted when it matches the planned day */
+/** "Day 2 · 09:15": day omitted when it matches the planned day */
 function dayTime(day: number, hm: string | null, refDay = 0): string {
   if (!hm) return "";
   return day && day !== refDay ? `Day ${day} · ${hm}` : hm;
@@ -78,7 +78,7 @@ export function ReportView({ compId }: { compId: string }) {
   if (rooms.length === 0) {
     return (
       <div className="p-8 text-sm text-neutral-500">
-        No competition loaded yet — nothing to report.{" "}
+        No competition loaded yet: nothing to report.{" "}
         <Link href="/" className="text-blue-600 dark:text-blue-400">
           Choose one →
         </Link>
@@ -90,7 +90,7 @@ export function ReportView({ compId }: { compId: string }) {
     <div>
       <header className="flex flex-wrap items-baseline gap-3 border-b border-neutral-300 bg-white px-5 py-3.5 dark:border-neutral-700 dark:bg-neutral-900">
         <h1 className="text-[15px] font-semibold">
-          {(rep.competition_id || "Competition") + " — planned vs actual"}
+          {(rep.competition_id || "Competition") + " · planned vs actual"}
         </h1>
         <span className="text-[12.5px] text-neutral-500">
           generated {rep.generated_at.replace("T", " ").replace(/\..*/, "")} UTC
@@ -133,7 +133,7 @@ export function ReportView({ compId }: { compId: string }) {
       <main className="mx-auto max-w-5xl p-5">
         {!rep.complete && (
           <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-700 print:hidden dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-400">
-            ⚠ Provisional report —{" "}
+            ⚠ Provisional report:{" "}
             {[
               o.not_run ? `${o.not_run} not run yet` : "",
               o.still_running
@@ -311,14 +311,14 @@ function ActivityRows({
               {a.group_number != null && (
                 <span className="ml-1 text-neutral-500">G{a.group_number}</span>
               )}
-              {!a.ran && a.is_round && " — not run"}
+              {!a.ran && a.is_round && " (not run)"}
             </Td>
             <Td>{`Day ${a.day_number} · ${a.scheduled_start_hm}`}</Td>
             <Td>
               {a.actual_start_hm ? (
                 dayTime(a.actual_start_day, a.actual_start_hm, a.day_number)
               ) : (
-                <span className="text-neutral-500">—</span>
+                <span className="text-neutral-500">·</span>
               )}
               {canEdit && a.ran && editing !== a.activity_id && (
                 <button
@@ -347,7 +347,7 @@ function ActivityRows({
               {a.actual_end_hm ? (
                 dayTime(a.actual_end_day, a.actual_end_hm, a.day_number)
               ) : (
-                <span className="text-neutral-500">—</span>
+                <span className="text-neutral-500">·</span>
               )}
             </Td>
             <Td right>
@@ -407,7 +407,6 @@ function ActivityRows({
     </tbody>
   );
 }
-
 
 function Th({
   children,

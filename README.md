@@ -4,8 +4,8 @@ Live "what's on now" per stage for a WCA competition, an organizer console to
 advance the schedule by hand, and an end-of-competition planned-vs-actual
 export.
 
-- **`api/`** — Go service (chi · sqlc · pgx/Postgres · SSE · WCA OAuth)
-- **`web/`** — Next.js 15 App Router + Tailwind, proxying to the API
+- **`api/`**: Go service (chi · sqlc · pgx/Postgres · SSE · WCA OAuth)
+- **`web/`**: Next.js 15 App Router + Tailwind, proxying to the API
 
 See [`CLAUDE.md`](./CLAUDE.md) for the design rationale (why there is no
 cross-stage advance gate; how group- vs round-granularity schedules are
@@ -40,10 +40,10 @@ holds just the WCA OAuth secrets and is inherited via `source_up`.
 Open <http://localhost:3000/setup>, load a competition by ID (e.g.
 `SwissNationals2024`), then:
 
-- `/` — stage list
-- `/display/{roomId}` — public TV view for one stage
-- `/admin` — organizer console (Advance / Finish / Revert per stage)
-- `/report` — planned vs actual, with CSV downloads
+- `/`: stage list
+- `/display/{roomId}`: public TV view for one stage
+- `/admin`: organizer console (Advance / Finish / Revert per stage)
+- `/report`: planned vs actual, with CSV downloads
 
 `make dev` runs all three together.
 
@@ -69,7 +69,7 @@ Once each stage's last item is over, hit **Finish stage** on the console for
 it (this stamps a real end time). Then `/report` shows per-activity start /
 end / duration deltas (positive = late), per-stage and overall summaries, and
 the operator action log. `GET /api/report.csv` and `/api/log.csv` download
-the CSVs. The report still generates mid-competition — it just flags itself
+the CSVs. The report still generates mid-competition; it just flags itself
 provisional.
 
 ## Tests

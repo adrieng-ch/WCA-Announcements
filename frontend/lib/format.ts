@@ -82,7 +82,7 @@ export function deltaLabel(v: number | null): {
   text: string;
   cls: "late" | "early" | "flat";
 } {
-  if (v === null || v === undefined) return { text: "—", cls: "flat" };
+  if (v === null || v === undefined) return { text: "·", cls: "flat" };
   const cls = v > 1.5 ? "late" : v < -1.5 ? "early" : "flat";
   return { text: `${v > 0 ? "+" : ""}${v}m`, cls };
 }

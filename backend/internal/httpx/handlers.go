@@ -294,7 +294,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		if acts, err := s.store.AllActivities(ctx, compID); err == nil {
 			for _, a := range acts {
 				if a.Status != "pending" {
-					writeErr(w, 409, "this competition is already in progress — retry with force to replace it")
+					writeErr(w, 409, "this competition is already in progress: retry with force to replace it")
 					return
 				}
 			}
@@ -412,7 +412,7 @@ func (s *Server) handleReconcile(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	comp, _ := s.store.GetCompetition(ctx, compID)
 	if comp == nil {
-		writeErr(w, 409, "no competition is loaded with this id — use setup first")
+		writeErr(w, 409, "no competition is loaded with this id: use setup first")
 		return
 	}
 	data, err := s.wca.FetchPublicWCIF(ctx, compID)

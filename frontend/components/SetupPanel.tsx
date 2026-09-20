@@ -61,61 +61,64 @@ export function SetupPanel() {
           err === "not_configured"
             ? "WCA login is not configured."
             : err === "bad_state"
-              ? "Login session expired — try again."
+              ? "Login session expired: try again."
               : `Login failed: ${err}`,
       });
     }
   }, [session, params]);
 
-  const load = useCallback(async (id: string, force = false) => {
-    setBusy(id);
-    setNote({ text: `Pulling WCIF for ${id}…`, kind: "" });
-    try {
-      const r = await setupCompetition(id, force);
-      const errCount = r.schedule_errors?.length ?? 0;
-      setNote({
-        kind: "ok",
-        text: (
-          <>
-            Loaded {r.competition_id} — {r.rooms.length} stage(s):{" "}
-            {r.rooms.join(", ")}
-            {errCount ? ` · ⚠ ${errCount} schedule error(s)` : ""}. Open the{" "}
-            <Link href={`/${r.competition_id}/admin`} className="underline">
-              console
-            </Link>
-            .
-          </>
-        ),
-      });
-      loadLocal();
-    } catch (e) {
-      const inProgress =
-        e instanceof ApiError &&
-        e.status === 409 &&
-        /in progress/i.test(e.message);
-      setNote({
-        kind: "err",
-        text: inProgress ? (
-          <>
-            A competition is already in progress — loading a new one wipes its
-            state and the report.{" "}
-            <button
-              onClick={() => void loadRef.current(id, true)}
-              className="rounded bg-red-600 px-2 py-0.5 text-xs font-semibold text-white"
-            >
-              Replace anyway
-            </button>
-          </>
-        ) : e instanceof Error ? (
-          e.message
-        ) : (
-          String(e)
-        ),
-      });
-    } finally {
-      setBusy(null);
-    }
-  }, [loadLocal]);
+  const load = useCallback(
+    async (id: string, force = false) => {
+      setBusy(id);
+      setNote({ text: `Pulling WCIF for ${id}…`, kind: "" });
+      try {
+        const r = await setupCompetition(id, force);
+        const errCount = r.schedule_errors?.length ?? 0;
+        setNote({
+          kind: "ok",
+          text: (
+            <>
+              Loaded {r.competition_id}, {r.rooms.length} stage(s):{" "}
+              {r.rooms.join(", ")}
+              {errCount ? ` · ⚠ ${errCount} schedule error(s)` : ""}. Open the{" "}
+              <Link href={`/${r.competition_id}/admin`} className="underline">
+                console
+              </Link>
+              .
+            </>
+          ),
+        });
+        loadLocal();
+      } catch (e) {
+        const inProgress =
+          e instanceof ApiError &&
+          e.status === 409 &&
+          /in progress/i.test(e.message);
+        setNote({
+          kind: "err",
+          text: inProgress ? (
+            <>
+              A competition is already in progress: loading a new one wipes its
+              state and the report.{" "}
+              <button
+                onClick={() => void loadRef.current(id, true)}
+                className="rounded bg-red-600 px-2 py-0.5 text-xs font-semibold text-white"
+              >
+                Replace anyway
+              </button>
+            </>
+          ) : e instanceof Error ? (
+            e.message
+          ) : (
+            String(e)
+          ),
+        });
+      } finally {
+        setBusy(null);
+      }
+    },
+    [loadLocal],
+  );
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -140,7 +143,7 @@ export function SetupPanel() {
         <br />
         <span className="text-[12.5px] text-neutral-500">
           {c.id}
-          {c.start_date ? ` — ${c.start_date}` : ""}
+          {c.start_date ? ` · ${c.start_date}` : ""}
           {c.city ? ` · ${c.city}` : ""}
         </span>
       </span>
@@ -339,7 +342,6 @@ export function SetupPanel() {
           </div>
         )}
       </Section>
-
     </main>
   );
 }

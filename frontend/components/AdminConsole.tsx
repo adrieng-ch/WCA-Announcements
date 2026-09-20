@@ -107,11 +107,11 @@ const Card = function Card({
   // round its own real start-timestamp, whenever it actually happens.
   const hasBreak = Boolean(
     !endOfDay &&
-      r.current &&
-      (r.next_other ||
-        (nextRound &&
-          localDateKey(r.current.scheduled_start, tz) !==
-            localDateKey(nextRound.scheduled_start, tz))),
+    r.current &&
+    (r.next_other ||
+      (nextRound &&
+        localDateKey(r.current.scheduled_start, tz) !==
+          localDateKey(nextRound.scheduled_start, tz))),
   );
   const expected = r.current?.activity_id ?? 0;
   const isFMC = r.current?.activity_code.startsWith("333fm") ?? false;
@@ -263,7 +263,9 @@ const Card = function Card({
             ) : (
               !readOnly && (
                 <button
-                  onClick={() => setEditDayMark(toDatetimeLocal(r.day_ended_at!))}
+                  onClick={() =>
+                    setEditDayMark(toDatetimeLocal(r.day_ended_at!))
+                  }
                   className="ml-1.5 text-blue-600 dark:text-blue-400"
                   title="correct the recorded end-of-day time"
                 >
@@ -279,7 +281,11 @@ const Card = function Card({
           disabled={readOnly || pending !== null}
           className="mt-1 self-start rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-40"
         >
-          {pending === "advance" ? "…" : startingDay ? "Start day ▶" : "Advance ▶"}
+          {pending === "advance"
+            ? "…"
+            : startingDay
+              ? "Start day ▶"
+              : "Advance ▶"}
         </button>
         {err && <div className="text-xs text-red-600">{err}</div>}
       </div>
@@ -288,7 +294,7 @@ const Card = function Card({
 
   // NOW line
   let nowNode: React.ReactNode = (
-    <span className="font-normal text-neutral-400">— not started —</span>
+    <span className="font-normal text-neutral-400">· not started ·</span>
   );
   if (r.current) {
     const a = r.current;
@@ -370,7 +376,7 @@ const Card = function Card({
 
   // NEXT line
   let nextNode: React.ReactNode = (
-    <span className="font-normal text-neutral-400">— nothing left —</span>
+    <span className="font-normal text-neutral-400">· nothing left ·</span>
   );
   if (r.next_up.length) {
     const a = r.next_up[0];
@@ -471,7 +477,7 @@ const Card = function Card({
       <Row k="Next">{nextNode}</Row>
       {r.next_other && (
         <div className="text-[12.5px] italic text-neutral-500">
-          before that: {r.next_other.name} — expected{" "}
+          before that: {r.next_other.name}, expected{" "}
           {fmtHM(r.next_other.expected_start, tz)}
         </div>
       )}
@@ -479,12 +485,18 @@ const Card = function Card({
       <div className="mt-1 flex gap-2">
         <button
           data-advance
-          onClick={() => void doAction(endOfDay || hasBreak ? "finish" : "advance")}
+          onClick={() =>
+            void doAction(endOfDay || hasBreak ? "finish" : "advance")
+          }
           disabled={
             readOnly || pending !== null || (!r.next_up.length && !endOfDay)
           }
           className={`flex-1 rounded-lg px-3 py-3 text-sm font-semibold text-white transition-opacity disabled:opacity-40 sm:py-2.5 ${
-            endOfDay ? "bg-emerald-600" : hasBreak ? "bg-indigo-600" : "bg-blue-600"
+            endOfDay
+              ? "bg-emerald-600"
+              : hasBreak
+                ? "bg-indigo-600"
+                : "bg-blue-600"
           }`}
         >
           {pending === "advance" || pending === "finish"
@@ -590,7 +602,7 @@ export function AdminConsole({ compId }: { compId: string }) {
         r.new_rooms ? `+${r.new_rooms} stage(s)` : "",
       ].filter(Boolean);
       setSyncMsg({
-        text: `Schedule synced — ${bits.join(", ") || "no changes"}.`,
+        text: `Schedule synced: ${bits.join(", ") || "no changes"}.`,
         kind: "ok",
       });
     } catch (e) {
@@ -665,7 +677,7 @@ export function AdminConsole({ compId }: { compId: string }) {
     <div>
       <header className="sticky top-0 z-10 flex flex-wrap items-center gap-4 border-b border-neutral-300 bg-white px-5 py-3 dark:border-neutral-700 dark:bg-neutral-900">
         <h1 className="text-[15px] font-semibold">
-          {(state?.competition_id ?? "Organizer") + " — organizer console"}
+          {(state?.competition_id ?? "Organizer") + " · organizer console"}
         </h1>
         <span className="flex-1" />
         <span className="tabular-nums text-sm text-neutral-500">{clock}</span>
@@ -738,7 +750,7 @@ export function AdminConsole({ compId }: { compId: string }) {
 
       {notDelegate && (
         <div className="bg-red-100 px-5 py-2 text-[13px] text-red-900 dark:bg-red-950/50 dark:text-red-200">
-          Signed in as <b>{session?.user?.name}</b> — not listed as a delegate
+          Signed in as <b>{session?.user?.name}</b>, not listed as a delegate
           of {state?.competition_id ?? "this competition"}. The controls are
           read-only.{" "}
           <a href="/logout" className="underline">
@@ -750,7 +762,7 @@ export function AdminConsole({ compId }: { compId: string }) {
       {state?.schedule_errors && state.schedule_errors.length > 0 && (
         <div className="mx-5 mt-4 rounded-xl border border-red-300 bg-red-50 p-3.5 text-[13px] leading-relaxed text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
           <b className="mb-1 block">
-            ⚠ Pre-competition schedule gate — {state.schedule_errors.length}{" "}
+            ⚠ Pre-competition schedule gate: {state.schedule_errors.length}{" "}
             unresolved
           </b>
           {state.schedule_errors.map((e, i) => (
@@ -760,7 +772,7 @@ export function AdminConsole({ compId }: { compId: string }) {
           ))}
           <span className="text-neutral-500">
             Split-stage rounds must start simultaneously. Fix the source
-            schedule or accept this before going live — nothing downstream will
+            schedule or accept this before going live: nothing downstream will
             catch it.
           </span>
         </div>

@@ -14,9 +14,7 @@ export function StageList({ compId }: { compId: string }) {
           Reconnecting to the live feed…
         </div>
       )}
-      <h1 className="text-xl font-bold">
-        {state?.competition_id ?? compId}
-      </h1>
+      <h1 className="text-xl font-bold">{state?.competition_id ?? compId}</h1>
       <p className="mt-1 text-sm text-neutral-500">
         {rooms.length
           ? `${rooms.length} stages · times in ${state?.timezone ?? "venue time"}`

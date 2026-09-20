@@ -39,7 +39,7 @@ export function StageDisplay({
   // Name the browser tab so an operator running several TV feeds can tell them apart.
   useEffect(() => {
     if (room?.room_name)
-      document.title = `${room.room_name} — ${state?.competition_id ?? "WCA"}`;
+      document.title = `${room.room_name} · ${state?.competition_id ?? "WCA"}`;
   }, [room?.room_name, state?.competition_id]);
 
   const timer = useCountdown(
@@ -50,7 +50,7 @@ export function StageDisplay({
   const chip =
     "rounded-full border border-neutral-700 bg-neutral-900 px-4 py-1.5 text-[clamp(15px,1.6vw,22px)] font-medium text-neutral-200 whitespace-nowrap";
 
-  let now: React.ReactNode = "—";
+  let now: React.ReactNode = "·";
   const chips: React.ReactNode[] = [];
   let bar: { pct: number; over: boolean } | null = null;
 
@@ -164,7 +164,7 @@ export function StageDisplay({
   let footer: { text: string; cls: string } | null = null;
   if (ss?.waiting_on?.length) {
     footer = {
-      text: `⏳ Not yet in sync with ${ss.waiting_on.join(", ")} — this round should start on every stage together.`,
+      text: `⏳ Not yet in sync with ${ss.waiting_on.join(", ")}: this round should start on every stage together.`,
       cls: "text-amber-400",
     };
   } else if (ss && !ss.solo && ss.in_sync && ss.basis === "current") {
@@ -181,11 +181,11 @@ export function StageDisplay({
       <div className="relative flex h-screen flex-col items-center justify-center gap-[3vh] overflow-hidden bg-neutral-950 px-[6vw] text-center text-neutral-50">
         {status === "reconnecting" && (
           <div className="absolute inset-x-0 top-0 z-20 bg-amber-500 py-1.5 text-center text-[clamp(14px,1.4vw,20px)] font-semibold text-neutral-950">
-            Reconnecting to the live feed — this board may be out of date
+            Reconnecting to the live feed: this board may be out of date
           </div>
         )}
         <div className="absolute left-[4vw] top-[3vh] text-[clamp(16px,1.8vw,26px)] font-bold tracking-tight text-neutral-500">
-          {room?.room_name ?? "—"}
+          {room?.room_name ?? "·"}
         </div>
         <div>
           <div className="text-[clamp(22px,3.4vw,42px)] font-bold leading-tight">
@@ -212,12 +212,12 @@ export function StageDisplay({
     <div className="relative grid h-screen grid-rows-[auto_1fr_auto] overflow-hidden bg-neutral-950 text-neutral-50">
       {status === "reconnecting" && (
         <div className="absolute inset-x-0 top-0 z-20 bg-amber-500 py-1.5 text-center text-[clamp(14px,1.4vw,20px)] font-semibold text-neutral-950">
-          Reconnecting to the live feed — this board may be out of date
+          Reconnecting to the live feed: this board may be out of date
         </div>
       )}
       <header className="flex items-center justify-between border-b border-neutral-800 px-[4vw] py-[2.4vh]">
         <span className="text-[clamp(22px,2.6vw,38px)] font-bold tracking-tight">
-          {room?.room_name ?? "—"}
+          {room?.room_name ?? "·"}
         </span>
         <span className="flex items-center gap-3 text-[clamp(16px,1.8vw,26px)] tabular-nums text-neutral-300">
           {clock}
@@ -266,7 +266,9 @@ export function StageDisplay({
                 <span>{room.next_other.name}</span>
                 {room.next_other.drift_min !== 0 && (
                   <span className="ml-auto text-[0.75em] text-neutral-500">
-                    {room.next_other.drift_min > 0 ? "running late" : "running early"}
+                    {room.next_other.drift_min > 0
+                      ? "running late"
+                      : "running early"}
                   </span>
                 )}
               </li>
