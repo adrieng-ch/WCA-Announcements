@@ -15,4 +15,4 @@ ALTER TABLE activities ADD COLUMN IF NOT EXISTS in_schedule BOOLEAN NOT NULL DEF
 -- fail the moment a row using a value from 0004 (or later) actually exists.
 ALTER TABLE announcements DROP CONSTRAINT IF EXISTS announcements_action_check;
 ALTER TABLE announcements ADD CONSTRAINT announcements_action_check
-    CHECK (action IN ('advance', 'finish', 'revert', 'adjust', 'timer_start', 'timer_clear'));
+    CHECK (action IN ('advance', 'finish', 'revert', 'adjust', 'timer_start', 'timer_clear', 'timer_resume'));

@@ -165,6 +165,8 @@ func (s *Server) handleRoomAction(w http.ResponseWriter, r *http.Request) {
 		res, err = engine.StartTimer(ctx, s.store, compID, id, body.ExpectedCurrentID)
 	case "timer_clear":
 		res, err = engine.ClearTimer(ctx, s.store, compID, id, body.ExpectedCurrentID)
+	case "timer_resume":
+		res, err = engine.ResumeTimer(ctx, s.store, compID, id, body.ExpectedCurrentID)
 	case "day_end":
 		res, err = engine.MarkDayEnd(ctx, s.store, compID, id)
 	case "day_start":
@@ -181,6 +183,7 @@ func (s *Server) handleRoomAction(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, engine.ErrNoNextActivity) ||
 			errors.Is(err, engine.ErrNoCurrentActivity) ||
 			errors.Is(err, engine.ErrNothingToRevert) ||
+			errors.Is(err, engine.ErrNoTimerToResume) ||
 			errors.Is(err, engine.ErrDayAlreadyEnded) ||
 			errors.Is(err, engine.ErrDayNotEnded) {
 			writeErr(w, 409, err.Error())

@@ -121,7 +121,7 @@ const Card = function Card({
   );
   const [timerPending, setTimerPending] = useState(false);
   const doTimer = useCallback(
-    async (action: "timer_start" | "timer_clear") => {
+    async (action: "timer_start" | "timer_clear" | "timer_resume") => {
       setErr("");
       setTimerPending(true);
       try {
@@ -287,6 +287,25 @@ const Card = function Card({
               ? "Start day ▶"
               : "Advance ▶"}
         </button>
+        {!readOnly && r.can_revert && (
+          <button
+            onClick={revertClick}
+            disabled={pending !== null}
+            className={`self-start rounded-md border px-2 py-1 text-[12px] font-semibold disabled:opacity-40 ${
+              armed
+                ? "border-red-400 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400"
+                : "border-neutral-300 text-neutral-500 dark:border-neutral-600 dark:text-neutral-400"
+            }`}
+          >
+            {pending === "revert"
+              ? "…"
+              : armed
+                ? "Confirm undo"
+                : r.day_ended
+                  ? "Undo end of day"
+                  : "Undo finish"}
+          </button>
+        )}
         {err && <div className="text-xs text-red-600">{err}</div>}
       </div>
     );
@@ -463,13 +482,25 @@ const Card = function Card({
             </span>
           ) : (
             !readOnly && (
-              <button
-                onClick={() => void doTimer("timer_start")}
-                disabled={timerPending}
-                className="rounded-md border border-neutral-300 px-2 py-0.5 text-[12px] font-semibold text-blue-600 disabled:opacity-40 dark:border-neutral-600 dark:text-blue-400"
-              >
-                Start FMC timer (1h)
-              </button>
+              <span className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => void doTimer("timer_start")}
+                  disabled={timerPending}
+                  className="rounded-md border border-neutral-300 px-2 py-0.5 text-[12px] font-semibold text-blue-600 disabled:opacity-40 dark:border-neutral-600 dark:text-blue-400"
+                >
+                  Start FMC timer (1h)
+                </button>
+                {r.current.timer_resumable && (
+                  <button
+                    onClick={() => void doTimer("timer_resume")}
+                    disabled={timerPending}
+                    className="rounded-md border border-neutral-300 px-2 py-0.5 text-[12px] font-semibold text-blue-600 disabled:opacity-40 dark:border-neutral-600 dark:text-blue-400"
+                    title="undo the clear: the timer continues as if it was never stopped"
+                  >
+                    Resume cleared timer
+                  </button>
+                )}
+              </span>
             )
           )}
         </Row>
@@ -756,25 +787,6 @@ export function AdminConsole({ compId }: { compId: string }) {
           <a href="/logout" className="underline">
             Sign out
           </a>
-        </div>
-      )}
-
-      {state?.schedule_errors && state.schedule_errors.length > 0 && (
-        <div className="mx-5 mt-4 rounded-xl border border-red-300 bg-red-50 p-3.5 text-[13px] leading-relaxed text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-          <b className="mb-1 block">
-            ⚠ Pre-competition schedule gate: {state.schedule_errors.length}{" "}
-            unresolved
-          </b>
-          {state.schedule_errors.map((e, i) => (
-            <div key={i}>
-              {e.round_code} starts {e.local_start} in {e.rooms.join(", ")}
-            </div>
-          ))}
-          <span className="text-neutral-500">
-            Split-stage rounds must start simultaneously. Fix the source
-            schedule or accept this before going live: nothing downstream will
-            catch it.
-          </span>
         </div>
       )}
 

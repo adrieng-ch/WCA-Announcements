@@ -176,6 +176,23 @@ func TestAutoDayBoundary(t *testing.T) {
 	if len(view.NextUp) != 1 || view.NextUp[0].Name != "Day 2 Round" {
 		t.Fatalf("next up should still show day 2's round: %+v", view.NextUp)
 	}
+	if !view.CanRevert {
+		t.Fatal("finishing the day should be undoable")
+	}
+
+	// undoing the day-closing Finish also undoes its day_end, then redo it
+	if _, err := Revert(ctx, s, testCompID, roomID, nil); err != nil {
+		t.Fatalf("Revert finish: %v", err)
+	}
+	if ended, _ := RoomDayEnded(ctx, s, testCompID, roomID); ended {
+		t.Fatal("reverting the day-closing Finish should un-end the day")
+	}
+	if cur, _ := s.CurrentActivity(ctx, testCompID, roomID); cur == nil || cur.ID != 1 {
+		t.Fatalf("day 1's round should be current again, got %+v", cur)
+	}
+	if _, err := Finish(ctx, s, testCompID, roomID, nil); err != nil {
+		t.Fatalf("re-Finish day 1: %v", err)
+	}
 
 	if _, err := Advance(ctx, s, testCompID, roomID, nil); err != nil {
 		t.Fatalf("Advance into day 2: %v", err)

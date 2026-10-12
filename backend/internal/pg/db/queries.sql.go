@@ -57,7 +57,7 @@ func (q *Queries) AddDayMark(ctx context.Context, arg AddDayMarkParams) error {
 }
 
 const allActivities = `-- name: AllActivities :many
-SELECT activities.id, activities.room_id, activities.activity_code, activities.name, activities.is_round, activities.round_code, activities.group_number, activities.round_name, activities.scheduled_start, activities.scheduled_end, activities.status, activities.actual_start, activities.actual_end, activities.in_schedule, activities.timer_started_at, activities.competition_id, r.name AS room_name
+SELECT activities.id, activities.room_id, activities.activity_code, activities.name, activities.is_round, activities.round_code, activities.group_number, activities.round_name, activities.scheduled_start, activities.scheduled_end, activities.status, activities.actual_start, activities.actual_end, activities.in_schedule, activities.timer_started_at, activities.competition_id, activities.timer_hidden, r.name AS room_name
 FROM activities JOIN rooms r ON r.competition_id = activities.competition_id AND r.id = activities.room_id
 WHERE activities.competition_id = $1
 ORDER BY r.name, activities.scheduled_start, activities.activity_code
@@ -94,6 +94,7 @@ func (q *Queries) AllActivities(ctx context.Context, competitionID string) ([]Al
 			&i.Activity.InSchedule,
 			&i.Activity.TimerStartedAt,
 			&i.Activity.CompetitionID,
+			&i.Activity.TimerHidden,
 			&i.RoomName,
 		); err != nil {
 			return nil, err
@@ -231,7 +232,7 @@ func (q *Queries) Counts(ctx context.Context, arg CountsParams) (CountsRow, erro
 }
 
 const currentActivity = `-- name: CurrentActivity :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'current' LIMIT 1
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id, timer_hidden FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'current' LIMIT 1
 `
 
 type CurrentActivityParams struct {
@@ -259,6 +260,7 @@ func (q *Queries) CurrentActivity(ctx context.Context, arg CurrentActivityParams
 		&i.InSchedule,
 		&i.TimerStartedAt,
 		&i.CompetitionID,
+		&i.TimerHidden,
 	)
 	return i, err
 }
@@ -318,8 +320,17 @@ func (q *Queries) DeleteActivity(ctx context.Context, arg DeleteActivityParams) 
 	return err
 }
 
+const deleteDayMark = `-- name: DeleteDayMark :exec
+DELETE FROM day_marks WHERE id = $1
+`
+
+func (q *Queries) DeleteDayMark(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteDayMark, id)
+	return err
+}
+
 const getActivity = `-- name: GetActivity :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities WHERE competition_id = $1 AND id = $2
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id, timer_hidden FROM activities WHERE competition_id = $1 AND id = $2
 `
 
 type GetActivityParams struct {
@@ -347,6 +358,7 @@ func (q *Queries) GetActivity(ctx context.Context, arg GetActivityParams) (Activ
 		&i.InSchedule,
 		&i.TimerStartedAt,
 		&i.CompetitionID,
+		&i.TimerHidden,
 	)
 	return i, err
 }
@@ -576,7 +588,7 @@ func (q *Queries) LastAnnouncement(ctx context.Context, arg LastAnnouncementPara
 }
 
 const latestDone = `-- name: LatestDone :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'done' ORDER BY scheduled_start DESC LIMIT 1
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id, timer_hidden FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'done' ORDER BY scheduled_start DESC LIMIT 1
 `
 
 type LatestDoneParams struct {
@@ -604,6 +616,7 @@ func (q *Queries) LatestDone(ctx context.Context, arg LatestDoneParams) (Activit
 		&i.InSchedule,
 		&i.TimerStartedAt,
 		&i.CompetitionID,
+		&i.TimerHidden,
 	)
 	return i, err
 }
@@ -739,7 +752,7 @@ func (q *Queries) MarkPending(ctx context.Context, arg MarkPendingParams) error 
 }
 
 const nextOtherActivity = `-- name: NextOtherActivity :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id, timer_hidden FROM activities
 WHERE competition_id = $1 AND room_id = $2 AND NOT is_round AND in_schedule AND scheduled_start >= $3
 ORDER BY scheduled_start LIMIT 1
 `
@@ -772,12 +785,13 @@ func (q *Queries) NextOtherActivity(ctx context.Context, arg NextOtherActivityPa
 		&i.InSchedule,
 		&i.TimerStartedAt,
 		&i.CompetitionID,
+		&i.TimerHidden,
 	)
 	return i, err
 }
 
 const nextPending = `-- name: NextPending :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT 1
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id, timer_hidden FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT 1
 `
 
 type NextPendingParams struct {
@@ -808,12 +822,13 @@ func (q *Queries) NextPending(ctx context.Context, arg NextPendingParams) (Activ
 		&i.InSchedule,
 		&i.TimerStartedAt,
 		&i.CompetitionID,
+		&i.TimerHidden,
 	)
 	return i, err
 }
 
 const nextUp = `-- name: NextUp :many
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT $3
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id, timer_hidden FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT $3
 `
 
 type NextUpParams struct {
@@ -848,6 +863,7 @@ func (q *Queries) NextUp(ctx context.Context, arg NextUpParams) ([]Activity, err
 			&i.InSchedule,
 			&i.TimerStartedAt,
 			&i.CompetitionID,
+			&i.TimerHidden,
 		); err != nil {
 			return nil, err
 		}
@@ -947,7 +963,7 @@ func (q *Queries) OtherRoomsInSyncGroup(ctx context.Context, arg OtherRoomsInSyn
 }
 
 const overlappingOtherActivities = `-- name: OverlappingOtherActivities :many
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id FROM activities
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id, timer_hidden FROM activities
 WHERE competition_id = $1 AND room_id = $2 AND NOT is_round AND in_schedule
   AND scheduled_start < $4 AND scheduled_end > $3
 ORDER BY scheduled_start
@@ -993,6 +1009,7 @@ func (q *Queries) OverlappingOtherActivities(ctx context.Context, arg Overlappin
 			&i.InSchedule,
 			&i.TimerStartedAt,
 			&i.CompetitionID,
+			&i.TimerHidden,
 		); err != nil {
 			return nil, err
 		}
@@ -1103,8 +1120,23 @@ func (q *Queries) SetRoomPointer(ctx context.Context, arg SetRoomPointerParams) 
 	return err
 }
 
+const setTimerHidden = `-- name: SetTimerHidden :exec
+UPDATE activities SET timer_hidden = $3 WHERE competition_id = $1 AND id = $2
+`
+
+type SetTimerHiddenParams struct {
+	CompetitionID string
+	ID            int64
+	TimerHidden   bool
+}
+
+func (q *Queries) SetTimerHidden(ctx context.Context, arg SetTimerHiddenParams) error {
+	_, err := q.db.Exec(ctx, setTimerHidden, arg.CompetitionID, arg.ID, arg.TimerHidden)
+	return err
+}
+
 const setTimerStart = `-- name: SetTimerStart :exec
-UPDATE activities SET timer_started_at = $3 WHERE competition_id = $1 AND id = $2
+UPDATE activities SET timer_started_at = $3, timer_hidden = false WHERE competition_id = $1 AND id = $2
 `
 
 type SetTimerStartParams struct {

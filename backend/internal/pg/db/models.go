@@ -25,6 +25,7 @@ type Activity struct {
 	InSchedule     bool
 	TimerStartedAt *time.Time
 	CompetitionID  string
+	TimerHidden    bool
 }
 
 type Announcement struct {

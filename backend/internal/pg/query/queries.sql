@@ -142,7 +142,10 @@ INSERT INTO announcements (competition_id, room_id, activity_id, action, occurre
 UPDATE activities SET actual_start = $3, actual_end = $4 WHERE competition_id = $1 AND id = $2;
 
 -- name: SetTimerStart :exec
-UPDATE activities SET timer_started_at = $3 WHERE competition_id = $1 AND id = $2;
+UPDATE activities SET timer_started_at = $3, timer_hidden = false WHERE competition_id = $1 AND id = $2;
+
+-- name: SetTimerHidden :exec
+UPDATE activities SET timer_hidden = $3 WHERE competition_id = $1 AND id = $2;
 
 -- ---- reconcile (mid-competition schedule edits) ----
 
@@ -197,3 +200,6 @@ SELECT id, room_id, action, occurred_at FROM day_marks WHERE competition_id = $1
 
 -- name: SetDayMarkTime :exec
 UPDATE day_marks SET occurred_at = $2 WHERE id = $1;
+
+-- name: DeleteDayMark :exec
+DELETE FROM day_marks WHERE id = $1;

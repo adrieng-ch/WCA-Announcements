@@ -22,6 +22,7 @@ type ActivityDTO struct {
 	ActualStart    *string `json:"actual_start"`
 	ActualEnd      *string `json:"actual_end"`
 	TimerStartedAt *string `json:"timer_started_at"`
+	TimerResumable bool    `json:"timer_resumable"` // cleared, but can be resumed as if never cleared
 	RoundCode      *string `json:"round_code"`
 	GroupNumber    *int32  `json:"group_number"`
 	RoundName      string  `json:"round_name"`
@@ -136,12 +137,16 @@ func toActivityDTO(a *store.Activity) *ActivityDTO {
 	if a == nil {
 		return nil
 	}
+	timer := a.TimerStartedAt
+	if a.TimerHidden {
+		timer = nil
+	}
 	return &ActivityDTO{
 		ActivityID: a.ID, ActivityCode: a.ActivityCode, Name: a.Name, IsRound: a.IsRound,
 		ScheduledStart: iso(a.ScheduledStart), ScheduledEnd: iso(a.ScheduledEnd),
 		Status: a.Status, ActualStart: isop(a.ActualStart), ActualEnd: isop(a.ActualEnd),
-		TimerStartedAt: isop(a.TimerStartedAt),
-		RoundCode:      a.RoundCode, GroupNumber: a.GroupNumber, RoundName: roundNameOf(*a),
+		TimerStartedAt: isop(timer), TimerResumable: a.TimerHidden && a.TimerStartedAt != nil,
+		RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: roundNameOf(*a),
 	}
 }
 
@@ -230,11 +235,18 @@ func RoomViewOf(ctx context.Context, s store.Store, compID string, roomID int64,
 	// Only fetched when needed: nextOtherOf's drift baseline once nothing is
 	// current, and (below) the day number of a room that's marked ended.
 	var latestDone *store.Activity
+	canRevert := cur != nil
 	if cur == nil {
 		latestDone, err = s.LatestDone(ctx, compID, roomID)
 		if err != nil {
 			return nil, err
 		}
+		// a Finish is revertible too (see Revert)
+		last, err := s.LastAnnouncement(ctx, compID, roomID)
+		if err != nil {
+			return nil, err
+		}
+		canRevert = last != nil && last.Action == "finish"
 	}
 	nextOther, err := nextOtherOf(ctx, s, compID, roomID, cur, latestDone, nextRows, loc)
 	if err != nil {
@@ -280,7 +292,7 @@ func RoomViewOf(ctx context.Context, s store.Store, compID string, roomID int64,
 	}
 	return &RoomView{
 		RoomID: room.ID, RoomName: room.Name, Current: curDTO, NextUp: nextUp,
-		Counts: Counts{Done: done, Pending: pending}, CanRevert: cur != nil, SiblingStatus: ss,
+		Counts: Counts{Done: done, Pending: pending}, CanRevert: canRevert, SiblingStatus: ss,
 		Assignments: asg, DayEnded: isDayEnded, EndedDayNumber: endedDay, NextDayNumber: nextDay,
 		NextOther: nextOther, ConcurrentOthers: concurrentOthers, DayEndedAt: dayEndedAt,
 	}, nil

@@ -70,15 +70,21 @@ type TimerResult struct {
 
 // StartTimer starts (or restarts) the countdown on a room's current activity.
 func StartTimer(ctx context.Context, s store.Store, compID string, roomID int64, expected *int64) (*TimerResult, error) {
-	return setTimer(ctx, s, compID, roomID, expected, "timer_start", true)
+	return setTimer(ctx, s, compID, roomID, expected, "timer_start")
 }
 
-// ClearTimer cancels a running countdown.
+// ClearTimer hides a running countdown; its start time is kept for ResumeTimer.
 func ClearTimer(ctx context.Context, s store.Store, compID string, roomID int64, expected *int64) (*TimerResult, error) {
-	return setTimer(ctx, s, compID, roomID, expected, "timer_clear", false)
+	return setTimer(ctx, s, compID, roomID, expected, "timer_clear")
 }
 
-func setTimer(ctx context.Context, s store.Store, compID string, roomID int64, expected *int64, action string, start bool) (*TimerResult, error) {
+// ResumeTimer un-hides a cleared countdown with its original start time, as
+// if it had never been cleared.
+func ResumeTimer(ctx context.Context, s store.Store, compID string, roomID int64, expected *int64) (*TimerResult, error) {
+	return setTimer(ctx, s, compID, roomID, expected, "timer_resume")
+}
+
+func setTimer(ctx context.Context, s store.Store, compID string, roomID int64, expected *int64, action string) (*TimerResult, error) {
 	var res *TimerResult
 	err := s.WithTx(ctx, func(tx store.Store) error {
 		cur, err := tx.CurrentActivity(ctx, compID, roomID)
@@ -93,10 +99,20 @@ func setTimer(ctx context.Context, s store.Store, compID string, roomID int64, e
 		}
 		t := now()
 		var at *time.Time
-		if start {
+		switch action {
+		case "timer_start":
 			at = &t
+			err = tx.SetTimerStart(ctx, compID, cur.ID, at)
+		case "timer_clear":
+			err = tx.SetTimerHidden(ctx, compID, cur.ID, true)
+		case "timer_resume":
+			if cur.TimerStartedAt == nil {
+				return fmt.Errorf("%w: room %d", ErrNoTimerToResume, roomID)
+			}
+			at = cur.TimerStartedAt
+			err = tx.SetTimerHidden(ctx, compID, cur.ID, false)
 		}
-		if err := tx.SetTimerStart(ctx, compID, cur.ID, at); err != nil {
+		if err != nil {
 			return err
 		}
 		if err := tx.AddAnnouncement(ctx, compID, roomID, cur.ID, action, t); err != nil {

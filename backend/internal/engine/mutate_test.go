@@ -93,9 +93,22 @@ func TestTimer(t *testing.T) {
 	if cres.TimerStartedAt != nil {
 		t.Fatalf("ClearTimer should report a nil timer_started_at, got %v", *cres.TimerStartedAt)
 	}
-	got, _ = s.ActivityByID(ctx, testCompID, adv.ActivityID)
-	if got.TimerStartedAt != nil {
-		t.Fatalf("timer_started_at not cleared")
+	view, _ := RoomViewOf(ctx, s, testCompID, a, 1)
+	if view.Current.TimerStartedAt != nil || !view.Current.TimerResumable {
+		t.Fatalf("cleared timer should be hidden but resumable: %+v", view.Current)
+	}
+
+	// resuming restores the ORIGINAL start time, as if never cleared
+	rres, err := ResumeTimer(ctx, s, testCompID, a, nil)
+	if err != nil {
+		t.Fatalf("ResumeTimer: %v", err)
+	}
+	if rres.TimerStartedAt == nil || *rres.TimerStartedAt != *res.TimerStartedAt {
+		t.Fatalf("resumed timer = %v, want original %s", rres.TimerStartedAt, *res.TimerStartedAt)
+	}
+	view, _ = RoomViewOf(ctx, s, testCompID, a, 1)
+	if view.Current.TimerStartedAt == nil || view.Current.TimerResumable {
+		t.Fatalf("resumed timer should be visible again: %+v", view.Current)
 	}
 
 	// advancing past the activity leaves no timer on the new current one

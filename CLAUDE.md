@@ -142,12 +142,9 @@ in the `[]Mismatch` slice (stored as that competition's
 `competitions.schedule_errors`).
 
 This caught a real issue in SwissNationals2026: `666-r1` starts 11:10 on Red
-Stage, 11:35 on Blue Stage. **Treat a non-empty schedule-errors list as a
-hard pre-competition gate**: the console shows it as a persistent banner;
-someone must fix the source schedule or accept the mismatch before going
-live. Because the two starts differ, that round never links into one sync
-group, so the runtime `SiblingStatus` hint won't fire for it either; the
-ingestion report is the only place it surfaces.
+Stage, 11:35 on Blue Stage. **The console banner for it was deliberately
+removed** at the organizer's request; the mismatches are still computed and
+returned as `schedule_errors` in the API but nothing shows or gates on them.
 
 ## Go packages (`backend/internal`)
 
@@ -173,6 +170,11 @@ ingestion report is the only place it surfaces.
     (advanced item → pending, previous restored to current keeping its
     `actual_start`) or a `Finish` (finished item → current, `actual_end`
     cleared).
+    Reverting a Finish also deletes the `day_end` it auto-marked, so "end
+    of day" is undoable (`RoomView.can_revert` is true right after a Finish).
+  - Timers: `ClearTimer` only sets `timer_hidden`, keeping
+    `timer_started_at`; `ResumeTimer` un-hides it so it continues as if
+    never cleared (`ActivityDTO.timer_resumable`).
   - `AdjustTimes(compID, id, start, end)`: manual correction of a
     running/finished activity's `actual_start`/`actual_end` (`mutate.go`).
   - `Reconcile(compID, ing)`: merges a fresh WCIF of the _same_

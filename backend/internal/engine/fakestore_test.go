@@ -440,6 +440,22 @@ func (f *fakeStore) SetActualTimes(ctx context.Context, compID string, id int64,
 
 func (f *fakeStore) SetTimerStart(ctx context.Context, compID string, id int64, at *time.Time) error {
 	f.acts[key{compID, id}].TimerStartedAt = at
+	f.acts[key{compID, id}].TimerHidden = false
+	return nil
+}
+
+func (f *fakeStore) SetTimerHidden(ctx context.Context, compID string, id int64, hidden bool) error {
+	f.acts[key{compID, id}].TimerHidden = hidden
+	return nil
+}
+
+func (f *fakeStore) DeleteDayMark(ctx context.Context, id int64) error {
+	for i := range f.dayMarks {
+		if f.dayMarks[i].ID == id {
+			f.dayMarks = append(f.dayMarks[:i], f.dayMarks[i+1:]...)
+			return nil
+		}
+	}
 	return nil
 }
 
@@ -520,8 +536,12 @@ func (f *fakeStore) AssignmentsForActivity(ctx context.Context, compID string, a
 }
 
 func (f *fakeStore) AddDayMark(ctx context.Context, compID string, roomID int64, action string, at time.Time) error {
+	id := int64(1)
+	if n := len(f.dayMarks); n > 0 {
+		id = f.dayMarks[n-1].ID + 1 // not len+1: DeleteDayMark would make that collide
+	}
 	f.dayMarks = append(f.dayMarks, markEntry{compID, store.DayMark{
-		ID: int64(len(f.dayMarks) + 1), RoomID: roomID, Action: action, OccurredAt: at,
+		ID: id, RoomID: roomID, Action: action, OccurredAt: at,
 	}})
 	return nil
 }

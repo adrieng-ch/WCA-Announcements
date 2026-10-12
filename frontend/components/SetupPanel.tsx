@@ -73,14 +73,13 @@ export function SetupPanel() {
       setNote({ text: `Pulling WCIF for ${id}…`, kind: "" });
       try {
         const r = await setupCompetition(id, force);
-        const errCount = r.schedule_errors?.length ?? 0;
         setNote({
           kind: "ok",
           text: (
             <>
               Loaded {r.competition_id}, {r.rooms.length} stage(s):{" "}
               {r.rooms.join(", ")}
-              {errCount ? ` · ⚠ ${errCount} schedule error(s)` : ""}. Open the{" "}
+. Open the{" "}
               <Link href={`/${r.competition_id}/admin`} className="underline">
                 console
               </Link>

@@ -99,7 +99,7 @@ func toActivity(a db.Activity, roomName string) store.Activity {
 		ID: a.ID, RoomID: a.RoomID, RoomName: roomName, ActivityCode: a.ActivityCode, Name: a.Name,
 		IsRound: a.IsRound, RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: a.RoundName,
 		ScheduledStart: a.ScheduledStart, ScheduledEnd: a.ScheduledEnd, Status: a.Status,
-		ActualStart: a.ActualStart, ActualEnd: a.ActualEnd, TimerStartedAt: a.TimerStartedAt,
+		ActualStart: a.ActualStart, ActualEnd: a.ActualEnd, TimerStartedAt: a.TimerStartedAt, TimerHidden: a.TimerHidden,
 	}
 }
 
@@ -391,6 +391,10 @@ func (s *Store) SetTimerStart(ctx context.Context, compID string, id int64, at *
 	return s.q.SetTimerStart(ctx, db.SetTimerStartParams{CompetitionID: compID, ID: id, TimerStartedAt: at})
 }
 
+func (s *Store) SetTimerHidden(ctx context.Context, compID string, id int64, hidden bool) error {
+	return s.q.SetTimerHidden(ctx, db.SetTimerHiddenParams{CompetitionID: compID, ID: id, TimerHidden: hidden})
+}
+
 func (s *Store) UpdateActivitySchedule(ctx context.Context, compID string, a store.Activity) error {
 	return s.q.UpdateActivitySchedule(ctx, db.UpdateActivityScheduleParams{
 		CompetitionID: compID, ID: a.ID, RoomID: a.RoomID, ActivityCode: a.ActivityCode, Name: a.Name, IsRound: a.IsRound,
@@ -448,6 +452,10 @@ func (s *Store) AddDayMark(ctx context.Context, compID string, roomID int64, act
 
 func (s *Store) SetDayMarkTime(ctx context.Context, id int64, at time.Time) error {
 	return s.q.SetDayMarkTime(ctx, db.SetDayMarkTimeParams{ID: id, OccurredAt: at})
+}
+
+func (s *Store) DeleteDayMark(ctx context.Context, id int64) error {
+	return s.q.DeleteDayMark(ctx, id)
 }
 
 func (s *Store) DayMarksForRoom(ctx context.Context, compID string, roomID int64) ([]store.DayMark, error) {

@@ -68,6 +68,7 @@ type Activity struct {
 	ActualStart    *time.Time
 	ActualEnd      *time.Time
 	TimerStartedAt *time.Time // manual countdown (e.g. FMC 60min), started via the console
+	TimerHidden    bool       // cleared, but TimerStartedAt kept so it can be resumed
 }
 
 type SyncGroup struct {
@@ -164,11 +165,13 @@ type Store interface {
 	MarkPending(ctx context.Context, competitionID string, activityID int64) error    // status=pending, actual_start/end=NULL
 	AddAnnouncement(ctx context.Context, competitionID string, roomID, activityID int64, action string, at time.Time) error
 	SetActualTimes(ctx context.Context, competitionID string, activityID int64, start, end *time.Time) error
-	SetTimerStart(ctx context.Context, competitionID string, activityID int64, at *time.Time) error // nil clears it
+	SetTimerStart(ctx context.Context, competitionID string, activityID int64, at *time.Time) error // also unhides it
+	SetTimerHidden(ctx context.Context, competitionID string, activityID int64, hidden bool) error
 	AddDayMark(ctx context.Context, competitionID string, roomID int64, action string, at time.Time) error
 	// SetDayMarkTime addresses the mark by its own globally-unique id, so no
 	// competitionID is needed here.
 	SetDayMarkTime(ctx context.Context, id int64, at time.Time) error
+	DeleteDayMark(ctx context.Context, id int64) error
 
 	// ---- reconcile (mid-competition schedule edits) ----
 	UpdateActivitySchedule(ctx context.Context, competitionID string, a Activity) error // schedule fields only; keeps status/actuals; in_schedule -> true

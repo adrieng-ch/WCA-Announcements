@@ -81,6 +81,7 @@ export async function roomAction(
     | "revert"
     | "timer_start"
     | "timer_clear"
+    | "timer_resume"
     | "day_end"
     | "day_start",
   expectedCurrentId: number,

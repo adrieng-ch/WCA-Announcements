@@ -11,6 +11,7 @@ export interface Activity {
   actual_start: string | null;
   actual_end: string | null;
   timer_started_at: string | null;
+  timer_resumable: boolean;
   round_code: string | null;
   group_number: number | null;
   round_name: string;

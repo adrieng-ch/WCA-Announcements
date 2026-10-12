@@ -26,6 +26,7 @@ var (
 	ErrNoNextActivity       = errors.New("room has nothing left to advance to")
 	ErrNoCurrentActivity    = errors.New("room has no current activity")
 	ErrNothingToRevert      = errors.New("room has nothing to revert")
+	ErrNoTimerToResume      = errors.New("no cleared timer to resume")
 	ErrStaleView            = errors.New("this stage was changed on another device -- reload")
 	ErrActivityNotFound     = errors.New("no such activity")
 	ErrCannotAdjust         = errors.New("can only adjust the times of a running or finished activity")
@@ -275,6 +276,17 @@ func Revert(ctx context.Context, s store.Store, compID string, roomID int64, exp
 				}
 				if err := tx.SetRoomPointer(ctx, compID, roomID, &last.ActivityID); err != nil {
 					return err
+				}
+				// Undoing the Finish that closed the day also undoes the
+				// day_end it auto-marked (nothing has happened since).
+				marks, err := tx.DayMarksForRoom(ctx, compID, roomID)
+				if err != nil {
+					return err
+				}
+				if dayEnded(marks) {
+					if err := tx.DeleteDayMark(ctx, marks[len(marks)-1].ID); err != nil {
+						return err
+					}
 				}
 				if err := tx.AddAnnouncement(ctx, compID, roomID, last.ActivityID, "revert", t); err != nil {
 					return err

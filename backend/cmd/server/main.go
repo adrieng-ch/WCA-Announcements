@@ -83,9 +83,6 @@ func main() {
 		if comp == nil {
 			continue
 		}
-		if comp.ScheduleErrorsRaw != "" && comp.ScheduleErrorsRaw != "null" && comp.ScheduleErrorsRaw != "[]" {
-			slog.Warn("schedule errors present -- shown on /admin as a pre-competition gate", "competition", c.ID, "detail", comp.ScheduleErrorsRaw)
-		}
 		if cfg.WCAConfigured() {
 			if ids := comp.AuthorizedIDsRaw; ids == "" || ids == "[]" || ids == "null" {
 				slog.Warn("competition lists no delegates -- any signed-in WCA user can operate it; set ALLOWED_WCA_IDS to restrict", "competition", c.ID)
