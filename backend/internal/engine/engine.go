@@ -34,7 +34,8 @@ var (
 	ErrCompetitionNotLoaded = errors.New("no competition loaded with this id -- use setup first")
 )
 
-func now() time.Time { return time.Now().UTC() }
+// now is a var so simulations can drive a fake clock.
+var now = func() time.Time { return time.Now().UTC() }
 
 // checkExpected implements optimistic concurrency: if the caller passed the
 // activity id it believes is current (0 for none) and it no longer matches,

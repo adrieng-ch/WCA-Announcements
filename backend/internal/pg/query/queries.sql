@@ -103,8 +103,11 @@ JOIN rooms r ON r.competition_id = sgr.competition_id AND r.id = sgr.room_id
 WHERE sgr.competition_id = $1 AND sgr.sync_group_id = $2 AND sgr.room_id != $3 ORDER BY r.name;
 
 -- name: LastAnnouncement :one
+-- Only stage moves: an adjust/timer entry logged after a Finish must not hide
+-- that Finish from Revert.
 SELECT action, activity_id FROM announcements
-WHERE competition_id = $1 AND room_id = $2 ORDER BY occurred_at DESC, id DESC LIMIT 1;
+WHERE competition_id = $1 AND room_id = $2 AND action IN ('advance', 'finish', 'revert')
+ORDER BY occurred_at DESC, id DESC LIMIT 1;
 
 -- name: AllActivities :many
 SELECT sqlc.embed(activities), r.name AS room_name
@@ -133,7 +136,7 @@ UPDATE activities SET status = 'current', actual_start = $3 WHERE competition_id
 UPDATE activities SET status = 'current', actual_end = NULL WHERE competition_id = $1 AND id = $2;
 
 -- name: MarkPending :exec
-UPDATE activities SET status = 'pending', actual_start = NULL, actual_end = NULL WHERE competition_id = $1 AND id = $2;
+UPDATE activities SET status = 'pending', actual_start = NULL, actual_end = NULL, timer_started_at = NULL, timer_hidden = false WHERE competition_id = $1 AND id = $2;
 
 -- name: AddAnnouncement :exec
 INSERT INTO announcements (competition_id, room_id, activity_id, action, occurred_at) VALUES ($1, $2, $3, $4, $5);

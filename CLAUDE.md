@@ -34,7 +34,11 @@ only ever held one globally-loaded competition; that design is gone.
 
 The Go module path is `wcaannounce`. Run tests with `cd backend && go test
 ./...` (the engine + wcif packages are covered against an in-memory fake
-store, no DB needed). `frontend`: `bun run typecheck` / `bun run build`.
+store, no DB needed). `internal/engine/swissnats_sim_test.go` replays the real
+SwissNationals2026 WCIF (`fixtures/swissnationals2026.json`) on a fake clock
+(`engine.now` is a var): on-time and late weekends, undo, timers,
+reconcile edits, multi-tenant, plus randomised operator sessions checked
+against state invariants (`SN_SIM_SESSIONS=N` for more). `frontend`: `bun run typecheck` / `bun run build`.
 
 ## Multi-competition support
 
@@ -132,8 +136,10 @@ running _different groups_ of the same round read as in sync. **Out of sync
 means exactly one side has _started_ the round** (any of its activities for
 that `round_code` is current/done): the started stage gets `waiting_on`, the
 not-yet-started one `started_without_us`. Neither started (before the round)
-or both started (even if one already finished and moved on) is in sync. Shown
-on the console only, never on the public display.
+or both started (even if one already finished and moved on) is in sync. A
+stage still running an earlier round also gets `next_started` when a sibling
+already started its _next_ round (it's running late). Shown on the console
+only, never on the public display.
 
 ## The one safeguard: ingestion-time validation
 

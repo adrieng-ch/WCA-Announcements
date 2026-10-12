@@ -28,6 +28,8 @@ export interface SiblingStatus {
   siblings: { room: string; round_code: string | null; synced: boolean }[];
   waiting_on: string[];
   started_without_us: string[];
+  // running late: a sibling already started this stage's next round
+  next_started: { round_code: string; round_name: string; rooms: string[] } | null;
 }
 
 export interface Assignee {

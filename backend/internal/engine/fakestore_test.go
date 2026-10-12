@@ -347,6 +347,11 @@ func (f *fakeStore) OtherRoomsInSyncGroup(ctx context.Context, compID string, sg
 
 func (f *fakeStore) LastAnnouncement(ctx context.Context, compID string, roomID int64) (*store.LastAction, error) {
 	for i := len(f.annFull) - 1; i >= 0; i-- {
+		switch f.annFull[i].action {
+		case "advance", "finish", "revert":
+		default:
+			continue
+		}
 		if f.annFull[i].comp == compID && f.annFull[i].roomID == roomID {
 			return &store.LastAction{Action: f.annFull[i].action, ActivityID: f.annFull[i].activityID}, nil
 		}
@@ -424,6 +429,8 @@ func (f *fakeStore) MarkPending(ctx context.Context, compID string, id int64) er
 	a.Status = "pending"
 	a.ActualStart = nil
 	a.ActualEnd = nil
+	a.TimerStartedAt = nil
+	a.TimerHidden = false
 	return nil
 }
 

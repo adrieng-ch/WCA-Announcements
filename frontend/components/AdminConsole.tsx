@@ -28,7 +28,11 @@ import { useLiveState } from "@/lib/useLiveState";
 
 function urgency(r: RoomView): "" | "warn" | "urgent" {
   const ss = r.sibling_status;
-  if (ss?.waiting_on?.length || ss?.started_without_us?.length)
+  if (
+    ss?.waiting_on?.length ||
+    ss?.started_without_us?.length ||
+    ss?.next_started
+  )
     return "urgent";
   if (!r.next_up.length) return "";
   const m = minsFromNow(r.next_up[0].scheduled_start);
@@ -436,6 +440,14 @@ const Card = function Card({
         ⏳ {ss.started_without_us.join(", ")}{" "}
         {ss.started_without_us.length > 1 ? "have" : "has"} already started
         this round
+      </span>
+    );
+  else if (ss?.next_started)
+    sync = (
+      <span className="text-amber-600 dark:text-amber-500">
+        ⏳ {ss.next_started.rooms.join(", ")}{" "}
+        {ss.next_started.rooms.length > 1 ? "have" : "has"} already started{" "}
+        {ss.next_started.round_name}
       </span>
     );
   else if (ss && !ss.solo && ss.in_sync && ss.basis === "current")

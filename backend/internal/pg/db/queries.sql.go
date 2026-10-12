@@ -567,7 +567,8 @@ func (q *Queries) InsertSyncGroupRoom(ctx context.Context, arg InsertSyncGroupRo
 
 const lastAnnouncement = `-- name: LastAnnouncement :one
 SELECT action, activity_id FROM announcements
-WHERE competition_id = $1 AND room_id = $2 ORDER BY occurred_at DESC, id DESC LIMIT 1
+WHERE competition_id = $1 AND room_id = $2 AND action IN ('advance', 'finish', 'revert')
+ORDER BY occurred_at DESC, id DESC LIMIT 1
 `
 
 type LastAnnouncementParams struct {
@@ -580,6 +581,8 @@ type LastAnnouncementRow struct {
 	ActivityID int64
 }
 
+// Only stage moves: an adjust/timer entry logged after a Finish must not hide
+// that Finish from Revert.
 func (q *Queries) LastAnnouncement(ctx context.Context, arg LastAnnouncementParams) (LastAnnouncementRow, error) {
 	row := q.db.QueryRow(ctx, lastAnnouncement, arg.CompetitionID, arg.RoomID)
 	var i LastAnnouncementRow
@@ -738,7 +741,7 @@ func (q *Queries) MarkDone(ctx context.Context, arg MarkDoneParams) error {
 }
 
 const markPending = `-- name: MarkPending :exec
-UPDATE activities SET status = 'pending', actual_start = NULL, actual_end = NULL WHERE competition_id = $1 AND id = $2
+UPDATE activities SET status = 'pending', actual_start = NULL, actual_end = NULL, timer_started_at = NULL, timer_hidden = false WHERE competition_id = $1 AND id = $2
 `
 
 type MarkPendingParams struct {

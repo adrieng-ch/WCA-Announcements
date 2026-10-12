@@ -150,8 +150,8 @@ type Store interface {
 	GroupActivityIDs(ctx context.Context, competitionID string, roomID int64, roundCode string) ([]int64, error)
 	SyncGroupID(ctx context.Context, competitionID string, roomID int64, roundCode string) (int64, bool, error)
 	OtherRoomsInSyncGroup(ctx context.Context, competitionID string, syncGroupID, excludeRoomID int64) ([]Room, error)
-	LastAnnouncement(ctx context.Context, competitionID string, roomID int64) (*LastAction, error)
-	AllActivities(ctx context.Context, competitionID string) ([]Activity, error) // ordered by room name, scheduled_start
+	LastAnnouncement(ctx context.Context, competitionID string, roomID int64) (*LastAction, error) // last advance/finish/revert only
+	AllActivities(ctx context.Context, competitionID string) ([]Activity, error)                   // ordered by room name, scheduled_start
 	OperatorLog(ctx context.Context, competitionID string) ([]LogEntry, error)
 	AssignmentsForActivity(ctx context.Context, competitionID string, activityID int64) ([]Assignment, error)
 	DayMarksForRoom(ctx context.Context, competitionID string, roomID int64) ([]DayMark, error) // ordered by occurred_at
@@ -162,7 +162,7 @@ type Store interface {
 	MarkDone(ctx context.Context, competitionID string, activityID int64, end time.Time) error
 	MarkCurrent(ctx context.Context, competitionID string, activityID int64, start time.Time) error
 	RestoreCurrent(ctx context.Context, competitionID string, activityID int64) error // status=current, actual_end=NULL
-	MarkPending(ctx context.Context, competitionID string, activityID int64) error    // status=pending, actual_start/end=NULL
+	MarkPending(ctx context.Context, competitionID string, activityID int64) error    // status=pending, actual_start/end + timer cleared
 	AddAnnouncement(ctx context.Context, competitionID string, roomID, activityID int64, action string, at time.Time) error
 	SetActualTimes(ctx context.Context, competitionID string, activityID int64, start, end *time.Time) error
 	SetTimerStart(ctx context.Context, competitionID string, activityID int64, at *time.Time) error // also unhides it

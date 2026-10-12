@@ -46,6 +46,14 @@ type SiblingStatus struct {
 	WaitingOn []string     `json:"waiting_on"`
 	// siblings that already started this round while this room hasn't
 	StartedWithoutUs []string `json:"started_without_us"`
+	// running late: a sibling already started this room's NEXT round
+	NextStarted *NextStarted `json:"next_started"`
+}
+
+type NextStarted struct {
+	RoundCode string   `json:"round_code"`
+	RoundName string   `json:"round_name"`
+	Rooms     []string `json:"rooms"`
 }
 
 type RoomView struct {
