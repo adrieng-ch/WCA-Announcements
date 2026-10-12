@@ -39,7 +39,11 @@ var snRooms = []int64{red, blue, yellow, green}
 
 func snRaw(t *testing.T) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "swissnationals2026.json"))
+	path := filepath.Join("..", "..", "fixtures", "swissnationals2026.json")
+	if p := os.Getenv("SN_SIM_WCIF"); p != "" { // replay another export of the same comp
+		path = p
+	}
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
@@ -78,20 +82,25 @@ func snSeeded(t *testing.T) *fakeStore {
 	return s
 }
 
-// wcifActivity finds a top-level schedule activity by WCIF id in a decoded WCIF.
-func wcifActivity(t *testing.T, d map[string]any, id float64) (room map[string]any, act map[string]any) {
+// wcifRound finds a room's top-level schedule activity by code in a decoded
+// WCIF. By code, not WCIF id: ids get renumbered between exports of the
+// same competition, so the sims can replay any of them.
+func wcifRound(t *testing.T, d map[string]any, roomID int64, code string) (room map[string]any, act map[string]any) {
 	t.Helper()
 	for _, v := range d["schedule"].(map[string]any)["venues"].([]any) {
 		for _, r := range v.(map[string]any)["rooms"].([]any) {
 			rm := r.(map[string]any)
+			if int64(rm["id"].(float64)) != roomID {
+				continue
+			}
 			for _, a := range rm["activities"].([]any) {
-				if am := a.(map[string]any); am["id"].(float64) == id {
+				if am := a.(map[string]any); am["activityCode"] == code {
 					return rm, am
 				}
 			}
 		}
 	}
-	t.Fatalf("no WCIF activity %v", id)
+	t.Fatalf("no %s in room %d", code, roomID)
 	return nil, nil
 }
 
@@ -258,7 +267,8 @@ func checkState(t *testing.T, s *fakeStore, compID string) {
 	current := map[int64][]int64{}
 	total := map[int64]int{}
 	for _, a := range all {
-		if a.IsRound && s.inScheduleOf(compID, a.ID) {
+		// a round that ran here still counts once it left the schedule
+		if a.IsRound && (s.inScheduleOf(compID, a.ID) || a.Status != "pending") {
 			total[a.RoomID]++
 		}
 		switch a.Status {
@@ -732,12 +742,14 @@ func TestSNReconcileFixesMismatch(t *testing.T) {
 	doneBefore := doneTimes(t, s)
 
 	fixed := snIngest(t, func(d map[string]any) {
-		_, a := wcifActivity(t, d, 71) // Blue 666-r1, 08:30-09:35, 3 groups
-		a["startTime"] = "2026-10-16T09:05:00Z"
+		_, redSix := wcifRound(t, d, red, "666-r1")
+		_, a := wcifRound(t, d, blue, "666-r1") // 08:30-09:35
+		start := mustTime(t, redSix["startTime"].(string))
+		a["startTime"] = start.Format(time.RFC3339)
 		for i, g := range a["childActivities"].([]any) {
 			gm := g.(map[string]any)
-			gm["startTime"] = mustTime(t, "2026-10-16T09:05:00Z").Add(time.Duration(i) * 10 * time.Minute).Format(time.RFC3339)
-			gm["endTime"] = mustTime(t, "2026-10-16T09:15:00Z").Add(time.Duration(i) * 10 * time.Minute).Format(time.RFC3339)
+			gm["startTime"] = start.Add(time.Duration(i) * 10 * time.Minute).Format(time.RFC3339)
+			gm["endTime"] = start.Add(time.Duration(i+1) * 10 * time.Minute).Format(time.RFC3339)
 		}
 	})
 	res, err := Reconcile(ctx, s, snID, fixed, "")
@@ -777,17 +789,17 @@ func TestSNReconcileEditsThenFinish(t *testing.T) {
 
 	var droppedDone, droppedPending float64
 	edited := snIngest(t, func(d map[string]any) {
-		_, skewb := wcifActivity(t, d, 39) // Red skewb-r1, Friday
+		_, skewb := wcifRound(t, d, red, "skewb-r1") // Friday
 		kids := skewb["childActivities"].([]any)
 		droppedDone = kids[len(kids)-1].(map[string]any)["id"].(float64)
 		skewb["childActivities"] = kids[:len(kids)-1]
 
-		_, four := wcifActivity(t, d, 18) // Red 444-r1, Sunday
+		_, four := wcifRound(t, d, red, "444-r1") // Sunday
 		kids = four["childActivities"].([]any)
 		droppedPending = kids[len(kids)-1].(map[string]any)["id"].(float64)
 		four["childActivities"] = kids[:len(kids)-1]
 
-		room, _ := wcifActivity(t, d, 54) // Red, Sunday awards
+		room, _ := wcifRound(t, d, red, "other-awards") // Sunday
 		room["activities"] = append(room["activities"].([]any), map[string]any{
 			"id": 9001.0, "name": "3x3x3 Fewest Moves, Round 1", "activityCode": "333fm-r1",
 			"startTime": "2026-10-18T16:30:00Z", "endTime": "2026-10-18T17:30:00Z",
@@ -900,83 +912,108 @@ func TestSNMultiCompetition(t *testing.T) {
 
 // Random operators mashing every button on every room: sessions of 400
 // clicks, state checked after each click, reports every 25 clicks. ~0.45s a
-// session; crank it up with e.g. SN_SIM_SESSIONS=2000 go test -run Random.
+// session; crank it up with e.g. SN_SIM_SESSIONS=2000 go test -run Random
+// (SN_SIM_SEED_START shards seeds across parallel processes).
 func TestSNRandomOperators(t *testing.T) {
-	sessions, clicks := 30, 400
+	sessions, clicks := simSessions(t, 30)
+	for seed := simSeedStart(); seed < simSeedStart()+sessions; seed++ {
+		rng := rand.New(rand.NewSource(int64(seed)))
+		s := snSeeded(t)
+		c := useClock(t, mustTime(t, "2026-10-16T06:00:00Z"))
+		var trail []string
+		for i := 0; i < clicks; i++ {
+			randomClick(t, rng, s, c, seed, i, &trail)
+			withTrail(t, seed, trail, func() {
+				checkState(t, s, snID)
+				if i%25 == 24 {
+					checkReports(t, s, snID)
+				}
+			})
+		}
+	}
+}
+
+func simSessions(t *testing.T, def int) (sessions, clicks int) {
+	sessions, clicks = def, 400
 	if testing.Short() {
 		sessions = 5
 	}
 	if n, err := strconv.Atoi(os.Getenv("SN_SIM_SESSIONS")); err == nil {
 		sessions = n
 	}
-	ok := []error{ErrNoNextActivity, ErrNoCurrentActivity, ErrNothingToRevert, ErrStaleView,
-		ErrCannotAdjust, ErrNoTimerToResume, ErrDayAlreadyEnded, ErrDayNotEnded, ErrNoDayMarks}
-	ctx := context.Background()
-	for seed := 0; seed < sessions; seed++ {
-		rng := rand.New(rand.NewSource(int64(seed)))
-		s := snSeeded(t)
-		c := useClock(t, mustTime(t, "2026-10-16T06:00:00Z"))
-		var trail []string
-		for i := 0; i < clicks; i++ {
-			c.t = c.t.Add(time.Duration(rng.Intn(20)) * time.Minute)
-			room := snRooms[rng.Intn(len(snRooms))]
-			exp := expectedOf(t, s, snID, room)
-			if rng.Intn(20) == 0 {
-				stale := *exp + 1 // a second device that's behind
-				exp = &stale
-			}
-			var name string
-			var err error
-			switch n := rng.Intn(100); {
-			case n < 40:
-				name = "advance"
-				_, err = Advance(ctx, s, snID, room, exp)
-			case n < 50:
-				name = "finish"
-				_, err = Finish(ctx, s, snID, room, exp)
-			case n < 65:
-				name = "revert"
-				_, err = Revert(ctx, s, snID, room, exp)
-			case n < 70:
-				name = "timer_start"
-				_, err = StartTimer(ctx, s, snID, room, exp)
-			case n < 75:
-				name = "timer_clear"
-				_, err = ClearTimer(ctx, s, snID, room, exp)
-			case n < 80:
-				name = "timer_resume"
-				_, err = ResumeTimer(ctx, s, snID, room, exp)
-			case n < 90:
-				name = "adjust"
-				all, _ := s.AllActivities(ctx, snID)
-				a := all[rng.Intn(len(all))]
-				st := c.t.Add(-time.Duration(rng.Intn(120)) * time.Minute)
-				var en *time.Time
-				if a.Status == "done" || rng.Intn(4) == 0 {
-					e := st.Add(time.Duration(rng.Intn(90)-10) * time.Minute) // sometimes before start
-					en = &e
-				}
-				_, err = AdjustTimes(ctx, s, snID, a.ID, &st, en)
-			default: // manual MarkDayEnd/Start aren't reachable from the UI
-				name = "adjust_day_mark"
-				_, err = AdjustDayMark(ctx, s, snID, room, c.t)
-			}
-			trail = append(trail, fmt.Sprintf("%s(room %d)=%v", name, room, err))
-			if err != nil && !isOneOf(err, ok) {
-				t.Fatalf("seed %d click %d: unexpected error\n%s", seed, i, strings.Join(trail, "\n"))
-			}
-			func() {
-				defer func() {
-					if t.Failed() {
-						t.Logf("seed %d, trail:\n%s", seed, strings.Join(trail, "\n"))
-					}
-				}()
-				checkState(t, s, snID)
-				if i%25 == 24 {
-					checkReports(t, s, snID)
-				}
-			}()
+	return sessions, clicks
+}
+
+func simSeedStart() int {
+	n, _ := strconv.Atoi(os.Getenv("SN_SIM_SEED_START"))
+	return n
+}
+
+// withTrail runs checks, dumping the session's click trail if one fails.
+func withTrail(t *testing.T, seed int, trail []string, check func()) {
+	t.Helper()
+	defer func() {
+		if t.Failed() {
+			t.Logf("seed %d, trail:\n%s", seed, strings.Join(trail, "\n"))
 		}
+	}()
+	check()
+}
+
+var randomClickOK = []error{ErrNoNextActivity, ErrNoCurrentActivity, ErrNothingToRevert, ErrStaleView,
+	ErrCannotAdjust, ErrNoTimerToResume, ErrDayAlreadyEnded, ErrDayNotEnded, ErrNoDayMarks}
+
+// randomClick moves the clock on and presses one random button on one
+// random room, sometimes from a device whose view is stale.
+func randomClick(t *testing.T, rng *rand.Rand, s *fakeStore, c *simClock, seed, i int, trail *[]string) {
+	t.Helper()
+	ctx := context.Background()
+	c.t = c.t.Add(time.Duration(rng.Intn(20)) * time.Minute)
+	room := snRooms[rng.Intn(len(snRooms))]
+	exp := expectedOf(t, s, snID, room)
+	if rng.Intn(20) == 0 {
+		stale := *exp + 1 // a second device that's behind
+		exp = &stale
+	}
+	var name string
+	var err error
+	switch n := rng.Intn(100); {
+	case n < 40:
+		name = "advance"
+		_, err = Advance(ctx, s, snID, room, exp)
+	case n < 50:
+		name = "finish"
+		_, err = Finish(ctx, s, snID, room, exp)
+	case n < 65:
+		name = "revert"
+		_, err = Revert(ctx, s, snID, room, exp)
+	case n < 70:
+		name = "timer_start"
+		_, err = StartTimer(ctx, s, snID, room, exp)
+	case n < 75:
+		name = "timer_clear"
+		_, err = ClearTimer(ctx, s, snID, room, exp)
+	case n < 80:
+		name = "timer_resume"
+		_, err = ResumeTimer(ctx, s, snID, room, exp)
+	case n < 90:
+		name = "adjust"
+		all, _ := s.AllActivities(ctx, snID)
+		a := all[rng.Intn(len(all))]
+		st := c.t.Add(-time.Duration(rng.Intn(120)) * time.Minute)
+		var en *time.Time
+		if a.Status == "done" || rng.Intn(4) == 0 {
+			e := st.Add(time.Duration(rng.Intn(90)-10) * time.Minute) // sometimes before start
+			en = &e
+		}
+		_, err = AdjustTimes(ctx, s, snID, a.ID, &st, en)
+	default: // manual MarkDayEnd/Start aren't reachable from the UI
+		name = "adjust_day_mark"
+		_, err = AdjustDayMark(ctx, s, snID, room, c.t)
+	}
+	*trail = append(*trail, fmt.Sprintf("%s(room %d)=%v", name, room, err))
+	if err != nil && !isOneOf(err, randomClickOK) {
+		t.Fatalf("seed %d click %d: unexpected error\n%s", seed, i, strings.Join(*trail, "\n"))
 	}
 }
 

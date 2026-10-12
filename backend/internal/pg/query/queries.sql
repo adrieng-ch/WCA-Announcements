@@ -68,7 +68,9 @@ SELECT * FROM activities WHERE competition_id = $1 AND room_id = $2 AND status =
 
 -- name: Counts :one
 SELECT
-  count(*) FILTER (WHERE status = 'done' AND in_schedule AND is_round)    AS done,
+  -- done includes rounds that ran here and later left the schedule: the
+  -- stage still ran them, and a running one counts as current meanwhile
+  count(*) FILTER (WHERE status = 'done' AND is_round)                    AS done,
   count(*) FILTER (WHERE status = 'pending' AND in_schedule AND is_round) AS pending
 FROM activities WHERE competition_id = $1 AND room_id = $2;
 
@@ -116,9 +118,14 @@ WHERE activities.competition_id = $1
 ORDER BY r.name, activities.scheduled_start, activities.activity_code;
 
 -- name: OperatorLog :many
-SELECT r.name AS room, a.activity_code, a.name, an.action, an.occurred_at
+-- The activity's current code/name, or the one logged with the action if
+-- Reconcile has since deleted it.
+SELECT r.name AS room,
+  COALESCE(a.activity_code, an.activity_code, '')::text AS activity_code,
+  COALESCE(a.name, an.activity_name, '')::text AS name,
+  an.action, an.occurred_at
 FROM announcements an
-JOIN activities a ON a.competition_id = an.competition_id AND a.id = an.activity_id
+LEFT JOIN activities a ON a.competition_id = an.competition_id AND a.id = an.activity_id
 JOIN rooms r ON r.competition_id = an.competition_id AND r.id = an.room_id
 WHERE an.competition_id = $1
 ORDER BY an.occurred_at, an.id;
@@ -139,7 +146,9 @@ UPDATE activities SET status = 'current', actual_end = NULL WHERE competition_id
 UPDATE activities SET status = 'pending', actual_start = NULL, actual_end = NULL, timer_started_at = NULL, timer_hidden = false WHERE competition_id = $1 AND id = $2;
 
 -- name: AddAnnouncement :exec
-INSERT INTO announcements (competition_id, room_id, activity_id, action, occurred_at) VALUES ($1, $2, $3, $4, $5);
+INSERT INTO announcements (competition_id, room_id, activity_id, action, occurred_at, activity_code, activity_name)
+SELECT $1, $2, $3, $4, $5, a.activity_code, a.name
+FROM activities a WHERE a.competition_id = $1 AND a.id = $3;
 
 -- name: SetActualTimes :exec
 UPDATE activities SET actual_start = $3, actual_end = $4 WHERE competition_id = $1 AND id = $2;

@@ -38,7 +38,11 @@ store, no DB needed). `internal/engine/swissnats_sim_test.go` replays the real
 SwissNationals2026 WCIF (`fixtures/swissnationals2026.json`) on a fake clock
 (`engine.now` is a var): on-time and late weekends, undo, timers,
 reconcile edits, multi-tenant, plus randomised operator sessions checked
-against state invariants (`SN_SIM_SESSIONS=N` for more). `frontend`: `bun run typecheck` / `bun run build`.
+against state invariants (`SN_SIM_SESSIONS=N` for more, `SN_SIM_SEED_START`
+to shard seeds across processes, `SN_SIM_WCIF=path` to replay another
+export of the same competition). `swissnats_reconcile_sim_test.go` adds
+the TV assignment list tracking each stage and random delegate schedule
+edits (`Reconcile`) mixed into random operator sessions. `frontend`: `bun run typecheck` / `bun run build`.
 
 ## Multi-competition support
 
@@ -195,8 +199,10 @@ returned as `schedule_errors` in the API but nothing shows or gates on them.
 compID`, `ErrCompetitionNotLoaded` if `compID` was never seeded.
   - `SiblingStatusOf`, `RoomViewOf`, `FullStateOf`: read model, all
     `(ctx, s, compID, ...)`. Group activities carry `group_label` ("Group 2
-    of 4") + `round_name`; per-room `Counts` only count `in_schedule`
-    activities.
+    of 4") + `round_name`; per-room `Counts`: `pending` counts only
+    `in_schedule` activities, `done` every round that ran on the stage,
+    even one that later left the schedule (so done/total stays consistent
+    once a running round is dropped).
   - `ScheduleReport` / `ReportCSV` / `LogCSV`: planned-vs-actual export for
     one competition: per-activity start/end/duration deltas (positive =
     late) with a `day_number` (1-based competition day), per-room and
@@ -249,8 +255,11 @@ the recorded times when Advance/Finish was clicked late. Only a `current`
 merge a delegate's mid-competition schedule edits (reordered rounds,
 added/removed groups or rounds) **without wiping actual-time state**
 (`engine.Reconcile`): existing activities (matched by WCIF id) get their
-schedule fields updated; new ones are inserted `pending`; removed `pending`
-ones are deleted; removed `done`/`current` ones get `in_schedule=false` and
+schedule fields updated (except that one already started keeps its
+room: it ran there, and moving a running one would leave two current
+activities on the new stage); new ones are inserted `pending`; removed
+`pending` ones are deleted (their operator-log rows survive: each
+`announcements` row carries the activity's code/name as logged); removed `done`/`current` ones get `in_schedule=false` and
 stay for the report. Sync groups + the `competitions` row are rebuilt, room
 pointers re-derived. A WCIF for a different `competition_id` than the URL →
 409 (use `/setup` instead, that loads/replaces a _different_ `compID`'s own

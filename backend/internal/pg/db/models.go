@@ -35,6 +35,8 @@ type Announcement struct {
 	Action        string
 	OccurredAt    time.Time
 	CompetitionID string
+	ActivityCode  *string
+	ActivityName  *string
 }
 
 type Assignment struct {

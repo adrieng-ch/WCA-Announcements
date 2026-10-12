@@ -40,6 +40,7 @@ type ann struct {
 	roomID, activityID int64
 	action             string
 	at                 time.Time
+	code, name         string // the activity's, as logged
 }
 
 type markEntry struct {
@@ -274,13 +275,13 @@ func (f *fakeStore) LatestDone(ctx context.Context, compID string, roomID int64)
 func (f *fakeStore) Counts(ctx context.Context, compID string, roomID int64) (int, int, error) {
 	var done, pending int
 	for _, a := range f.roomActs(compID, roomID) {
-		if !f.inScheduleOf(compID, a.ID) || !a.IsRound {
+		if !a.IsRound {
 			continue
 		}
-		switch a.Status {
-		case "done":
+		switch {
+		case a.Status == "done": // even if it left the schedule since
 			done++
-		case "pending":
+		case a.Status == "pending" && f.inScheduleOf(compID, a.ID):
 			pending++
 		}
 	}
@@ -387,10 +388,13 @@ func (f *fakeStore) OperatorLog(ctx context.Context, compID string) ([]store.Log
 		if e.comp != compID {
 			continue
 		}
-		a := f.acts[key{compID, e.activityID}]
+		code, name := e.code, e.name // Reconcile may have deleted the activity
+		if a, ok := f.acts[key{compID, e.activityID}]; ok {
+			code, name = a.ActivityCode, a.Name
+		}
 		out = append(out, store.LogEntry{
-			RoomName: f.rooms[key{compID, e.roomID}].Name, ActivityCode: a.ActivityCode,
-			ActivityName: a.Name, Action: e.action, OccurredAt: e.at,
+			RoomName: f.rooms[key{compID, e.roomID}].Name, ActivityCode: code,
+			ActivityName: name, Action: e.action, OccurredAt: e.at,
 		})
 	}
 	return out, nil
@@ -435,7 +439,11 @@ func (f *fakeStore) MarkPending(ctx context.Context, compID string, id int64) er
 }
 
 func (f *fakeStore) AddAnnouncement(ctx context.Context, compID string, roomID, activityID int64, action string, at time.Time) error {
-	f.annFull = append(f.annFull, ann{compID, roomID, activityID, action, at})
+	a, ok := f.acts[key{compID, activityID}]
+	if !ok {
+		return nil // INSERT ... SELECT FROM activities: nothing to log against
+	}
+	f.annFull = append(f.annFull, ann{compID, roomID, activityID, action, at, a.ActivityCode, a.Name})
 	return nil
 }
 

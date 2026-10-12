@@ -207,7 +207,13 @@ func Reconcile(ctx context.Context, s store.Store, compID string, ing *wcif.Inge
 				RoundName: strp(a.RoundName), ScheduledStart: a.StartUTC, ScheduledEnd: a.EndUTC,
 				Status: "pending",
 			}
-			if _, ok := haveAct[id]; ok {
+			if old, ok := haveAct[id]; ok {
+				// An activity that already started stays on the stage it ran
+				// on: moving a running group would leave two current
+				// activities on the new stage and an idle one behind.
+				if old.Status != "pending" {
+					sa.RoomID = old.RoomID
+				}
 				if err := tx.UpdateActivitySchedule(ctx, compID, sa); err != nil {
 					return err
 				}

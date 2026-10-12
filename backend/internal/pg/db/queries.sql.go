@@ -11,7 +11,9 @@ import (
 )
 
 const addAnnouncement = `-- name: AddAnnouncement :exec
-INSERT INTO announcements (competition_id, room_id, activity_id, action, occurred_at) VALUES ($1, $2, $3, $4, $5)
+INSERT INTO announcements (competition_id, room_id, activity_id, action, occurred_at, activity_code, activity_name)
+SELECT $1, $2, $3, $4, $5, a.activity_code, a.name
+FROM activities a WHERE a.competition_id = $1 AND a.id = $3
 `
 
 type AddAnnouncementParams struct {
@@ -209,7 +211,9 @@ func (q *Queries) ClearSyncGroupsHead(ctx context.Context, competitionID string)
 
 const counts = `-- name: Counts :one
 SELECT
-  count(*) FILTER (WHERE status = 'done' AND in_schedule AND is_round)    AS done,
+  -- done includes rounds that ran here and later left the schedule: the
+  -- stage still ran them, and a running one counts as current meanwhile
+  count(*) FILTER (WHERE status = 'done' AND is_round)                    AS done,
   count(*) FILTER (WHERE status = 'pending' AND in_schedule AND is_round) AS pending
 FROM activities WHERE competition_id = $1 AND room_id = $2
 `
@@ -879,9 +883,12 @@ func (q *Queries) NextUp(ctx context.Context, arg NextUpParams) ([]Activity, err
 }
 
 const operatorLog = `-- name: OperatorLog :many
-SELECT r.name AS room, a.activity_code, a.name, an.action, an.occurred_at
+SELECT r.name AS room,
+  COALESCE(a.activity_code, an.activity_code, '')::text AS activity_code,
+  COALESCE(a.name, an.activity_name, '')::text AS name,
+  an.action, an.occurred_at
 FROM announcements an
-JOIN activities a ON a.competition_id = an.competition_id AND a.id = an.activity_id
+LEFT JOIN activities a ON a.competition_id = an.competition_id AND a.id = an.activity_id
 JOIN rooms r ON r.competition_id = an.competition_id AND r.id = an.room_id
 WHERE an.competition_id = $1
 ORDER BY an.occurred_at, an.id
@@ -895,6 +902,8 @@ type OperatorLogRow struct {
 	OccurredAt   time.Time
 }
 
+// The activity's current code/name, or the one logged with the action if
+// Reconcile has since deleted it.
 func (q *Queries) OperatorLog(ctx context.Context, competitionID string) ([]OperatorLogRow, error) {
 	rows, err := q.db.Query(ctx, operatorLog, competitionID)
 	if err != nil {
