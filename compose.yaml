@@ -30,7 +30,7 @@ services:
 
   api:
     profiles: ["full"]
-    build: ./api
+    build: ./backend
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://wca:wca@db:5432/wca?sslmode=disable
@@ -52,7 +52,7 @@ services:
 
   web:
     profiles: ["full"]
-    build: ./web
+    build: ./frontend
     restart: unless-stopped
     environment:
       API_URL: http://api:8080

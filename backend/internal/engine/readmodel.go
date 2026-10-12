@@ -44,6 +44,8 @@ type SiblingStatus struct {
 	InSync    bool         `json:"in_sync"`
 	Siblings  []SiblingDTO `json:"siblings"`
 	WaitingOn []string     `json:"waiting_on"`
+	// siblings that already started this round while this room hasn't
+	StartedWithoutUs []string `json:"started_without_us"`
 }
 
 type RoomView struct {

@@ -277,3 +277,44 @@ func countLines(s string) int {
 	}
 	return n
 }
+
+// Out of sync = exactly one of the stages sharing a round has started it.
+func TestSiblingSync(t *testing.T) {
+	s := seeded(t)
+	ctx := context.Background()
+	rooms, _ := s.ListRooms(ctx, testCompID)
+	a, b := rooms[0].ID, rooms[1].ID
+	status := func(room int64) *SiblingStatus {
+		ss, err := SiblingStatusOf(ctx, s, testCompID, room)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ss
+	}
+
+	// neither started 333-r1 yet -> no alarm on either side
+	if !status(a).InSync || !status(b).InSync {
+		t.Fatalf("idle stages before the round should read in sync: %+v / %+v", status(a), status(b))
+	}
+
+	// B starts it alone: B waits on A, A is told B started without it
+	Advance(ctx, s, testCompID, b, nil)
+	if got := status(b).WaitingOn; len(got) != 1 || got[0] != "Stage A" {
+		t.Fatalf("B.waiting_on = %v, want [Stage A]", got)
+	}
+	if got := status(a).StartedWithoutUs; len(got) != 1 || got[0] != "Stage B" {
+		t.Fatalf("A.started_without_us = %v, want [Stage B]", got)
+	}
+
+	// A catches up, runs through 333-r1 and moves on to 444-r1 while B is
+	// still on 333-r1: B must NOT read as waiting on A (A already ran it)
+	Advance(ctx, s, testCompID, a, nil) // 333-r1-g1
+	Advance(ctx, s, testCompID, a, nil) // 333-r1-g3
+	Advance(ctx, s, testCompID, a, nil) // 444-r1-g1
+	if !status(b).InSync {
+		t.Fatalf("B should be in sync once A has finished 333-r1: %+v", status(b))
+	}
+	if got := status(a).WaitingOn; len(got) != 1 || got[0] != "Stage B" {
+		t.Fatalf("A started 444-r1 alone, waiting_on = %v, want [Stage B]", got)
+	}
+}

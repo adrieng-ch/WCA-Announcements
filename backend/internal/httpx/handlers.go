@@ -535,14 +535,25 @@ func (s *Server) handleWCIFDownload(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	if comp == nil || comp.WCIFPath == "" {
-		writeErr(w, 404, "no competition loaded (or no cached WCIF for it)")
+	if comp == nil {
+		writeErr(w, 404, "no competition loaded")
 		return
 	}
 	data, err := os.ReadFile(comp.WCIFPath)
 	if err != nil {
-		writeErr(w, 500, "could not read cached WCIF: "+err.Error())
-		return
+		// Cache file lost (e.g. the cache volume didn't survive a container
+		// recreate while Postgres did): serve the live public WCIF instead and
+		// re-cache it. It may differ from what was ingested if the schedule
+		// was edited since.
+		slog.WarnContext(r.Context(), "cached WCIF unavailable, re-fetching", "competition", compID, "err", err)
+		data, err = s.wca.FetchPublicWCIF(r.Context(), compID)
+		if err != nil {
+			writeErr(w, 502, err.Error())
+			return
+		}
+		if _, err := seed.Cache(s.cfg.CacheDir, compID, data); err != nil {
+			slog.WarnContext(r.Context(), "could not re-cache WCIF", "competition", compID, "err", err)
+		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+s.fileName(compID, "wcif", "json")+`"`)

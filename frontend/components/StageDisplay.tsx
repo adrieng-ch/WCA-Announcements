@@ -160,20 +160,6 @@ export function StageDisplay({
     now = "Unknown stage";
   }
 
-  const ss = room?.sibling_status;
-  let footer: { text: string; cls: string } | null = null;
-  if (ss?.waiting_on?.length) {
-    footer = {
-      text: `⏳ Not yet in sync with ${ss.waiting_on.join(", ")}: this round should start on every stage together.`,
-      cls: "text-amber-400",
-    };
-  } else if (ss && !ss.solo && ss.in_sync && ss.basis === "current") {
-    footer = {
-      text: `✓ In sync with the other stage${ss.siblings.length > 1 ? "s" : ""}`,
-      cls: "text-emerald-400",
-    };
-  }
-
   // A running (or just-expired) countdown takes over the whole screen --
   // nothing else on a TV competing for attention while FMC writing time is live.
   if (timer) {
@@ -305,12 +291,6 @@ export function StageDisplay({
           </ul>
         </section>
       </main>
-
-      <footer
-        className={`flex min-h-[3.2em] items-center border-t border-neutral-800 px-[4vw] py-[2.4vh] text-[clamp(16px,1.6vw,22px)] font-medium ${footer?.cls ?? "text-neutral-600"}`}
-      >
-        {footer?.text ?? ""}
-      </footer>
     </div>
   );
 }

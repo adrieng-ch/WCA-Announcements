@@ -27,6 +27,7 @@ export interface SiblingStatus {
   in_sync: boolean;
   siblings: { room: string; round_code: string | null; synced: boolean }[];
   waiting_on: string[];
+  started_without_us: string[];
 }
 
 export interface Assignee {

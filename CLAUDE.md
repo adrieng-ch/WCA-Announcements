@@ -128,7 +128,12 @@ schedule _data_ problem, better caught once at ingestion.
 exists and wouldn't change.
 
 `SiblingStatus` is **group-aware**: it compares `round_code`, so two stages
-running _different groups_ of the same round read as in sync.
+running _different groups_ of the same round read as in sync. **Out of sync
+means exactly one side has _started_ the round** (any of its activities for
+that `round_code` is current/done): the started stage gets `waiting_on`, the
+not-yet-started one `started_without_us`. Neither started (before the round)
+or both started (even if one already finished and moved on) is in sync. Shown
+on the console only, never on the public display.
 
 ## The one safeguard: ingestion-time validation
 
