@@ -8,6 +8,7 @@
 package wca
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -261,4 +262,25 @@ func (c *Client) FetchPublicWCIF(ctx context.Context, competitionID string) ([]b
 		return nil, fmt.Errorf("WCIF fetch %s -> HTTP %d", id, resp.StatusCode)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+}
+
+// PushWCIF uploads a WCIF to WCA (PATCH .../wcif) as the signed-in user. WCA
+// itself checks the user may manage the competition; needs the
+// manage_competitions scope.
+func (c *Client) PushWCIF(ctx context.Context, token, competitionID string, wcif []byte) error {
+	u := c.Origin + "/api/v0/competitions/" + url.PathEscape(competitionID) + "/wcif"
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPatch, u, bytes.NewReader(wcif))
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("reach WCA: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		return fmt.Errorf("WCA rejected the WCIF (HTTP %d): %s", resp.StatusCode, trim(body, 500))
+	}
+	return nil
 }

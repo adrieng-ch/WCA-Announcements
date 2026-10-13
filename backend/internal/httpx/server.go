@@ -86,6 +86,7 @@ func (s *Server) Router() http.Handler {
 		// delegate check (against the competition in the URL).
 		r.Post("/api/competitions/{compID}/setup", s.requireSession(s.handleSetup))
 		r.Post("/api/competitions/{compID}/reconcile", s.requireSession(s.handleReconcile))
+		r.Post("/api/competitions/{compID}/wcif", s.requireSession(s.handlePushWCIF))
 	})
 
 	return r

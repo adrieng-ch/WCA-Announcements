@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -582,4 +583,40 @@ func (s *Server) handleLogCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+s.csvName(compID, "operator-log")+`"`)
 	_, _ = w.Write([]byte(body))
+}
+
+// ---- POST /api/competitions/{compID}/wcif ----
+
+// handlePushWCIF uploads the request body (a WCIF) to WCA as the signed-in
+// user. WCA does the authorization; it does not touch our own DB, so a
+// loaded competition picks the change up via "Sync schedule" (reconcile).
+func (s *Server) handlePushWCIF(w http.ResponseWriter, r *http.Request) {
+	compID := chi.URLParam(r, "compID")
+	sess, ok := s.sess(r)
+	if !ok {
+		writeErr(w, 401, "log in with WCA to push a WCIF")
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	var head struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(data, &head); err != nil {
+		writeErr(w, 422, "not valid JSON: "+err.Error())
+		return
+	}
+	if head.ID != compID {
+		writeErr(w, 409, "this WCIF is for "+head.ID+", not "+compID)
+		return
+	}
+	if err := s.wca.PushWCIF(r.Context(), sess.Token, compID, data); err != nil {
+		writeErr(w, 502, err.Error())
+		return
+	}
+	slog.InfoContext(r.Context(), "wcif pushed to wca", "comp", compID, "bytes", len(data), s.actor(r))
+	writeOK(w, map[string]any{})
 }

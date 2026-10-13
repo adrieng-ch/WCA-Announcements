@@ -196,3 +196,17 @@ export async function setupCompetition(
     throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status);
   return body;
 }
+
+// Upload a WCIF file to WCA as the signed-in user (doesn't change our board;
+// reconcile afterwards to pull it in).
+export async function pushWCIF(compId: string, file: File): Promise<void> {
+  const res = await fetch(`/api/competitions/${compId}/wcif`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: await file.text(),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.ok)
+    throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status);
+}

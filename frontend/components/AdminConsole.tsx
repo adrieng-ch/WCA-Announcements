@@ -8,6 +8,7 @@ import {
   ApiError,
   getCompetitionSession,
   reconcile,
+  pushWCIF,
   roomAction,
 } from "@/lib/api";
 import {
@@ -667,6 +668,30 @@ export function AdminConsole({ compId }: { compId: string }) {
     }
   }, [compId]);
 
+  const doPushWCIF = useCallback(
+    async (file: File) => {
+      if (!confirm(`Upload ${file.name} to WCA as the schedule of ${compId}?`))
+        return;
+      setSyncing(true);
+      setSyncMsg(null);
+      try {
+        await pushWCIF(compId, file);
+        setSyncMsg({
+          text: "WCIF uploaded to WCA. Use “Sync schedule” to pull it into the board.",
+          kind: "ok",
+        });
+      } catch (e) {
+        setSyncMsg({
+          text: e instanceof Error ? e.message : String(e),
+          kind: "err",
+        });
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [compId],
+  );
+
   useEffect(() => {
     const t = setInterval(
       () => setClock(nowClock(state?.timezone ?? "UTC")),
@@ -758,6 +783,25 @@ export function AdminConsole({ compId }: { compId: string }) {
           >
             {syncing ? "Syncing…" : "Sync schedule"}
           </button>
+        ) : null}
+        {!readOnly && session?.logged_in ? (
+          <label
+            className="cursor-pointer text-sm text-blue-600 dark:text-blue-400"
+            title="upload a WCIF file to WCA (replaces the competition's WCIF there)"
+          >
+            Upload WCIF
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              disabled={syncing}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void doPushWCIF(f);
+              }}
+            />
+          </label>
         ) : null}
         <Link
           href={`/${compId}/report`}

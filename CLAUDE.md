@@ -243,7 +243,10 @@ Everything else lives under `/api/competitions/{compID}/...`:
 per competition) · `POST .../rooms/{roomID}/{advance|finish|revert|
 timer_start|timer_clear|day_end|day_start}` ·
 `PATCH .../activities/{id}/times` · `PATCH .../rooms/{roomID}/day-mark` ·
-`POST .../setup` [`?force=true`] · `POST .../reconcile` · `GET .../report` ·
+`POST .../setup` [`?force=true`] · `POST .../reconcile` ·
+`POST .../wcif` (body = WCIF; PATCHed to WCA as the signed-in user, needs
+`manage_competitions` scope, WCA does the authz; local board unchanged until
+reconcile) · `GET .../report` ·
 `GET .../report.csv` · `GET .../log.csv` · `GET .../wcif.json`.
 
 **`PATCH .../activities/{id}/times`** `{actual_start, actual_end}`: correct
