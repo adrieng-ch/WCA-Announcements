@@ -284,6 +284,12 @@ func (c *Client) PushWCIF(ctx context.Context, token, competitionID string, wcif
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(body, &e) == nil && e.Error != "" {
+			return fmt.Errorf("WCA rejected the WCIF: %s", e.Error)
+		}
 		return fmt.Errorf("WCA rejected the WCIF (HTTP %d): %s", resp.StatusCode, trim(body, 500))
 	}
 	return nil
