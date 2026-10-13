@@ -614,6 +614,7 @@ func (s *Server) handlePushWCIF(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.wca.PushWCIF(r.Context(), sess.Token, compID, data); err != nil {
+		slog.WarnContext(r.Context(), "wcif push failed", "comp", compID, "err", err, s.actor(r))
 		writeErr(w, 502, err.Error())
 		return
 	}

@@ -15,7 +15,7 @@ data:
   PUBLIC_URL: http://apps-backend:8080
   WEB_URL: https://wca.epflaiteam.ch
   WCA_ORIGIN: https://www.worldcubeassociation.org
-  WCA_SCOPE: public
+  WCA_SCOPE: "public manage_competitions"
   WCA_REDIRECT_URI: https://wca.epflaiteam.ch/oauth/callback
   WCIF_CACHE_DIR: /cache
   LOG_LEVEL: info
