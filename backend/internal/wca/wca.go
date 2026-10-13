@@ -278,6 +278,10 @@ func (c *Client) PushWCIF(ctx context.Context, token, competitionID string, wcif
 		return fmt.Errorf("reach WCA: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		// our 24h session can outlive the WCA token, or predate a scope change
+		return fmt.Errorf("WCA refused your login token (expired, or missing manage_competitions scope): log out and back in")
+	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 		return fmt.Errorf("WCA rejected the WCIF (HTTP %d): %s", resp.StatusCode, trim(body, 500))

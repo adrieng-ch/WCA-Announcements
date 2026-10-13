@@ -67,8 +67,8 @@ func (s *Server) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.writeSession(w, tok.AccessToken, user)
-	slog.InfoContext(r.Context(), "wca login", "user", user.Name, "wca_id", user.WCAID)
+	s.writeSession(w, tok.AccessToken, tok.ExpiresIn, user)
+	slog.InfoContext(r.Context(), "wca login", "user", user.Name, "wca_id", user.WCAID, "scope", tok.Scope, "expires_in", tok.ExpiresIn)
 	http.Redirect(w, r, s.setupURL(""), http.StatusFound)
 }
 

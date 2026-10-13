@@ -58,9 +58,17 @@ type sessionData struct {
 	Exp   int64     `json:"e"`
 }
 
-func (s *Server) writeSession(w http.ResponseWriter, token string, user *wca.User) {
-	b, _ := json.Marshal(sessionData{Token: token, User: user, Exp: time.Now().Add(sessionTTL).Unix()})
-	s.setCookie(w, sessionCookie, s.sign.seal(b), int(sessionTTL.Seconds()))
+// writeSession lasts as long as the WCA token (capped at sessionTTL): a session
+// that outlives its token looks logged in but WCA calls 401.
+// ponytail: no refresh_token, so the operator re-logs in when the token
+// expires; store + use the refresh token if that's too frequent mid-comp.
+func (s *Server) writeSession(w http.ResponseWriter, token string, expiresIn int, user *wca.User) {
+	ttl := sessionTTL
+	if d := time.Duration(expiresIn) * time.Second; d > 0 && d < ttl {
+		ttl = d
+	}
+	b, _ := json.Marshal(sessionData{Token: token, User: user, Exp: time.Now().Add(ttl).Unix()})
+	s.setCookie(w, sessionCookie, s.sign.seal(b), int(ttl.Seconds()))
 }
 
 func (s *Server) readSession(r *http.Request) (*sessionData, bool) {
