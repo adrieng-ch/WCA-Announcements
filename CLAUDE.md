@@ -244,7 +244,7 @@ per competition) · `POST .../rooms/{roomID}/{advance|finish|revert|
 timer_start|timer_clear|day_end|day_start}` ·
 `PATCH .../activities/{id}/times` · `PATCH .../rooms/{roomID}/day-mark` ·
 `POST .../setup` [`?force=true`] · `POST .../reconcile` ·
-`POST .../wcif` (body = WCIF; PATCHed to WCA as the signed-in user, needs
+`GET .../cleanup` · `POST .../wcif` (body = WCIF; PATCHed to WCA as the signed-in user, needs
 `manage_competitions` scope, WCA does the authz; local board unchanged until
 reconcile) · `GET .../report` ·
 `GET .../report.csv` · `GET .../log.csv` · `GET .../wcif.json`.
@@ -253,6 +253,27 @@ reconcile) · `GET .../report` ·
 the recorded times when Advance/Finish was clicked late. Only a `current`
 (start only) or `done` (start + end) activity; logs an `adjust` announcement.
 404 unknown id, 409 otherwise.
+
+A logistics block (lunch, ...) is never clicked, so it has no times; giving
+it **both** start and end through this endpoint marks it `done` (the
+cleanup below does this). `LatestDone` therefore filters `is_round`, so a
+done lunch can never become Revert's "previous" activity.
+
+**`GET .../cleanup`** (`engine.CleanupSuggestions`, `cleanup.go`):
+read-only post-comp review of recorded times the clicks can't explain,
+each with a proposed correction (`confidence` `high` = obvious operator
+mistake, safe to bulk-apply; `low` = plausible guess; `""` = check by hand,
+no suggestion). Rules, in order (later ones see earlier fixes): overlap
+with the next item, timer started well after the advance, advanced >30 min
+before the slot, left running across a lunch/dinner, late click then
+skipped through (long item + seconds-long next: split by planned
+durations), still seconds-long, fixed-length attempt (FMC/MBLD) far too
+short, far over plan with nothing explaining it; finally breaks get times
+from the gap between rounds. Parallel stages' groups (same `round_code` +
+scheduled start) are the preferred reference. Nothing is written: the
+report page's "Data cleanup" panel applies a suggestion via
+`PATCH .../times`, so it is logged as `adjust`. Tested against
+`fixtures/activities_export.csv`, a real post-comp `activities` dump.
 
 **`POST .../reconcile`**: re-pull _that_ competition's public WCIF and
 merge a delegate's mid-competition schedule edits (reordered rounds,

@@ -215,6 +215,10 @@ func TestCleanupApplyConverges(t *testing.T) {
 			if sg.Confidence != "" {
 				t.Errorf("%s %s: still suggests a change after applying: %v", comp, sg.ActivityCode, sg.Issues)
 			}
+			// an applied guess (MBLD now 16:30-18:23) mustn't come back as "overlong"
+			if comp == "SwissNationals2026" && (sg.ActivityID == 6528 || sg.ActivityID == 6535) {
+				t.Errorf("%s: flagged again after its own correction was applied: %v", sg.ActivityCode, sg.Issues)
+			}
 		}
 	}
 	lunch, _ := s.ActivityByID(ctx, "SwissNationals2026", 8)

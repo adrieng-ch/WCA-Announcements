@@ -44,7 +44,7 @@ type CleanupSuggestion struct {
 	ScheduledStartHM  string         `json:"scheduled_start_hm"`
 	ScheduledEndHM    string         `json:"scheduled_end_hm"`
 	Issues            []CleanupIssue `json:"issues"`
-	Confidence        string         `json:"confidence,omitempty"` // "" for review-only
+	Confidence        string         `json:"confidence"` // "" for review-only
 	ActualStartUTC    *string        `json:"actual_start_utc"`
 	ActualEndUTC      *string        `json:"actual_end_utc"`
 	ActualStartHM     *string        `json:"actual_start_hm"`
@@ -115,6 +115,18 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		return nil, err
 	}
 	dayOf := dayIndexer(rows, loc)
+	// Activities whose times someone already corrected by hand: their
+	// duration is a human decision now, not something to second-guess.
+	logRows, err := s.OperatorLog(ctx, compID)
+	if err != nil {
+		return nil, err
+	}
+	adjusted := map[[2]string]bool{}
+	for _, e := range logRows {
+		if e.Action == "adjust" {
+			adjusted[[2]string{e.RoomName, e.ActivityCode}] = true
+		}
+	}
 	clock := func(t *time.Time) string { return t.In(loc).Format("15:04") }
 	mins := func(d time.Duration) int { return int(math.Round(d.Minutes())) }
 
@@ -298,9 +310,9 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 	}
 
 	// 8. Far over plan with nothing above explaining it: maybe real, maybe a
-	// late click. Only a human knows.
+	// late click. Only a human knows, unless one already adjusted it.
 	for _, w := range ws {
-		if !w.ran() || len(w.issues) > 0 {
+		if !w.ran() || len(w.issues) > 0 || adjusted[[2]string{w.a.RoomName, w.a.ActivityCode}] {
 			continue
 		}
 		over := w.dur() - w.planned()

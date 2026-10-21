@@ -16,6 +16,11 @@ const badge = {
 };
 const badgeText = { high: "fix", low: "guess", "": "check by hand" };
 
+/** review-only items carry no suggested times: nothing to apply */
+function hasFix(s: CleanupSuggestion): boolean {
+  return !!s.confidence && (!!s.suggested_start_utc || !!s.suggested_end_utc);
+}
+
 function span(start: string | null, end: string | null): string {
   return start || end ? `${start ?? "·"}–${end ?? "·"}` : "not recorded";
 }
@@ -73,11 +78,12 @@ export function CleanupPanel({
         Cleanup unavailable: {err}
       </div>
     );
-  if (!items || items.length === 0) return null;
+  const visible = (items ?? []).filter((s) => !ignored.has(s.activity_id));
+  // nothing left to look at (none found, or all ignored): no panel at all
+  if (visible.length === 0) return null;
 
-  const visible = items.filter((s) => !ignored.has(s.activity_id));
   const safe = visible.filter((s) => s.confidence === "high");
-  const fixes = items.filter((s) => s.confidence !== "").length;
+  const fixes = visible.filter(hasFix).length;
 
   return (
     <details
@@ -88,7 +94,7 @@ export function CleanupPanel({
         Data cleanup
         <span className="ml-2 text-[12.5px] font-normal text-neutral-500">
           {fixes} suggested correction{fixes === 1 ? "" : "s"} ·{" "}
-          {items.length - fixes} to check by hand
+          {visible.length - fixes} to check by hand
         </span>
       </summary>
       <div className="border-t border-neutral-200 px-4 py-3 dark:border-neutral-800">
@@ -136,9 +142,9 @@ export function CleanupPanel({
                     {s.name}
                     <div>
                       <span
-                        className={`mt-0.5 inline-block rounded px-1.5 text-[11px] font-semibold ${badge[s.confidence]}`}
+                        className={`mt-0.5 inline-block rounded px-1.5 text-[11px] font-semibold ${badge[s.confidence || ""]}`}
                       >
-                        {badgeText[s.confidence]}
+                        {badgeText[s.confidence || ""]}
                       </span>
                     </div>
                   </td>
@@ -146,7 +152,7 @@ export function CleanupPanel({
                     <span className="text-neutral-500">
                       {span(s.actual_start_hm, s.actual_end_hm)}
                     </span>
-                    {s.confidence !== "" && (
+                    {hasFix(s) && (
                       <>
                         {" → "}
                         <b>{span(s.suggested_start_hm, s.suggested_end_hm)}</b>
@@ -162,7 +168,7 @@ export function CleanupPanel({
                     ))}
                   </td>
                   <td className="whitespace-nowrap px-2 py-2 text-right">
-                    {s.confidence !== "" && (
+                    {hasFix(s) && (
                       <button
                         onClick={() => void apply([s], s.activity_id)}
                         disabled={busy !== null}
