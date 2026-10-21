@@ -77,9 +77,9 @@ export function SetupPanel() {
           kind: "ok",
           text: (
             <>
-              Loaded {r.competition_id}, {r.rooms.length} stage(s):{" "}
-              {r.rooms.join(", ")}
-. Open the{" "}
+              Loaded {r.competition_id}, {r.rooms.length}{" "}
+              {r.rooms.length === 1 ? "stage" : "stages"}: {r.rooms.join(", ")}.
+              Open the{" "}
               <Link href={`/${r.competition_id}/admin`} className="underline">
                 console
               </Link>
@@ -135,9 +135,9 @@ export function SetupPanel() {
   const compRow = (c: Competition) => (
     <li
       key={c.id}
-      className="flex items-center justify-between gap-2.5 border-t border-neutral-200 py-2.5 first:border-t-0 dark:border-neutral-800"
+      className="flex flex-wrap items-center justify-between gap-2.5 border-t border-neutral-200 py-2.5 first:border-t-0 dark:border-neutral-800"
     >
-      <span>
+      <span className="min-w-0 flex-1 basis-48">
         <b>{c.name}</b>
         <br />
         <span className="text-[12.5px] text-neutral-500">
@@ -158,23 +158,84 @@ export function SetupPanel() {
 
   const bareId = /^[A-Za-z0-9]+$/.test(query.trim());
 
+  const account = (
+    <Section title="WCA account">
+      {!session ? (
+        <span className="text-neutral-500">Checking…</span>
+      ) : !session.wca_configured ? (
+        <details className="text-neutral-500">
+          <summary className="cursor-pointer">
+            WCA login is off on this server: anyone can load and run a
+            competition.
+          </summary>
+          <div className="mt-2 text-xs">
+            To enable it, register an OAuth app at{" "}
+            <code className="break-all rounded bg-neutral-200 px-1 dark:bg-neutral-800">
+              {session.wca_origin}/oauth/applications
+            </code>{" "}
+            and set{" "}
+            <code className="rounded bg-neutral-200 px-1 dark:bg-neutral-800">
+              WCA_CLIENT_ID
+            </code>{" "}
+            /{" "}
+            <code className="rounded bg-neutral-200 px-1 dark:bg-neutral-800">
+              WCA_CLIENT_SECRET
+            </code>{" "}
+            before starting the API.
+          </div>
+        </details>
+      ) : session.logged_in ? (
+        <div className="flex items-center gap-3">
+          {/* eslint-disable-next-line @next/next/no-img-element -- one small remote WCA avatar, not worth next/image domain config */}
+          {session.user?.avatar && (
+            <img
+              src={session.user.avatar}
+              alt=""
+              className="h-10 w-10 rounded-full"
+            />
+          )}
+          <span>
+            <b>{session.user?.name ?? "WCA user"}</b>{" "}
+            {session.user?.wca_id && (
+              <span className="text-neutral-500">{session.user.wca_id}</span>
+            )}
+            <br />
+            <a href="/logout" className="text-sm text-neutral-500 underline">
+              Sign out
+            </a>
+          </span>
+        </div>
+      ) : (
+        <a
+          href="/login"
+          className="inline-block rounded-lg bg-blue-600 px-4 py-2.5 font-semibold text-white"
+        >
+          Log in with WCA
+        </a>
+      )}
+    </Section>
+  );
+
   return (
     <main className="mx-auto max-w-xl px-5 py-16">
-      <h1 className="text-xl font-bold">Announcement system setup</h1>
+      <h1 className="text-xl font-bold">Round announcements</h1>
       <p className="mt-1 text-sm text-neutral-500">
-        Pick the competition to run. The schedule is pulled from the WCA public
-        WCIF.
+        Open a competition&apos;s stage displays or organizer console, or load
+        one from its WCA schedule.
       </p>
 
+      {/* signing in comes first only when it's what unlocks loading */}
+      {session?.wca_configured && !session.logged_in && account}
+
       {local && local.length > 0 && (
-        <Section title="Competitions on this server">
+        <Section title="Competitions">
           <ul>
             {local.map((c) => (
               <li
                 key={c.id}
-                className="flex items-center justify-between gap-2.5 border-t border-neutral-200 py-2.5 first:border-t-0 dark:border-neutral-800"
+                className="flex flex-wrap items-center justify-between gap-2.5 border-t border-neutral-200 py-2.5 first:border-t-0 dark:border-neutral-800"
               >
-                <span>
+                <span className="min-w-0 flex-1 basis-48">
                   <b>{c.name}</b>{" "}
                   {c.active ? (
                     <span className="text-emerald-600 dark:text-emerald-500">
@@ -185,7 +246,8 @@ export function SetupPanel() {
                   )}
                   <br />
                   <span className="text-[12.5px] text-neutral-500">
-                    {c.id} · {c.room_count} stage(s) · {c.timezone}
+                    {c.id} · {c.room_count}{" "}
+                    {c.room_count === 1 ? "stage" : "stages"} · {c.timezone}
                   </span>
                 </span>
                 <span className="flex gap-2 text-sm">
@@ -208,65 +270,11 @@ export function SetupPanel() {
         </Section>
       )}
 
-      <Section title="WCA account">
-        {!session ? (
-          <span className="text-neutral-500">Checking…</span>
-        ) : !session.wca_configured ? (
-          <>
-            WCA login is not configured on this server, so competitions load by
-            ID without signing in.
-            <div className="mt-2 text-xs text-neutral-500">
-              To enable it, register an OAuth app at{" "}
-              <code className="rounded bg-neutral-200 px-1 dark:bg-neutral-800">
-                {session.wca_origin}/oauth/applications
-              </code>{" "}
-              and set{" "}
-              <code className="rounded bg-neutral-200 px-1 dark:bg-neutral-800">
-                WCA_CLIENT_ID
-              </code>{" "}
-              /{" "}
-              <code className="rounded bg-neutral-200 px-1 dark:bg-neutral-800">
-                WCA_CLIENT_SECRET
-              </code>{" "}
-              before starting the API.
-            </div>
-          </>
-        ) : session.logged_in ? (
-          <div className="flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element -- one small remote WCA avatar, not worth next/image domain config */}
-            {session.user?.avatar && (
-              <img
-                src={session.user.avatar}
-                alt=""
-                className="h-10 w-10 rounded-full"
-              />
-            )}
-            <span>
-              <b>{session.user?.name ?? "WCA user"}</b>{" "}
-              {session.user?.wca_id && (
-                <span className="text-neutral-500">{session.user.wca_id}</span>
-              )}
-              <br />
-              <a href="/logout" className="text-sm text-neutral-500 underline">
-                Sign out
-              </a>
-            </span>
-          </div>
-        ) : (
-          <a
-            href="/login"
-            className="inline-block rounded-lg bg-blue-600 px-4 py-2.5 font-semibold text-white"
-          >
-            Log in with WCA
-          </a>
-        )}
-      </Section>
-
       <Section
         title={
           session?.wca_configured
             ? "Your delegated competitions"
-            : "Choose a competition"
+            : "Load a competition"
         }
       >
         {session?.wca_configured && session.logged_in && (
@@ -341,6 +349,8 @@ export function SetupPanel() {
           </div>
         )}
       </Section>
+
+      {!(session?.wca_configured && !session.logged_in) && account}
     </main>
   );
 }

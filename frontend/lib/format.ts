@@ -77,14 +77,17 @@ export function soon(iso: string, win = 720): string {
   return m >= 0 ? `in ${human(m)}` : `${human(m)} late`;
 }
 
-/** signed "+4m" / "-2m" / "0m" with a sign class */
+/** signed whole minutes, "+4m" / "-2m" / "0m", then "+1h 25m" past an hour
+ * (the CSV keeps the exact decimals), with a sign class */
 export function deltaLabel(v: number | null): {
   text: string;
   cls: "late" | "early" | "flat";
 } {
   if (v === null || v === undefined) return { text: "·", cls: "flat" };
   const cls = v > 1.5 ? "late" : v < -1.5 ? "early" : "flat";
-  return { text: `${v > 0 ? "+" : ""}${v}m`, cls };
+  const m = Math.round(Math.abs(v));
+  const sign = m === 0 ? "" : v > 0 ? "+" : "-";
+  return { text: `${sign}${m < 60 ? `${m}m` : human(m)}`, cls };
 }
 
 /** ISO UTC -> "YYYY-MM-DDTHH:MM" in the browser's local zone, for <input type=datetime-local> */

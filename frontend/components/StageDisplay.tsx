@@ -247,6 +247,9 @@ export function StageDisplay({
             {room?.next_other && (
               <li className="flex items-baseline gap-6 border-t border-neutral-800 py-3 text-[clamp(17px,1.7vw,24px)] italic text-neutral-300">
                 <span className="min-w-[5.2em] tabular-nums text-neutral-400">
+                  <span className="mr-1.5 text-[0.7em] uppercase not-italic tracking-wider opacity-70">
+                    {fmtDay(room.next_other.expected_start, tz)}
+                  </span>
                   {fmtHM(room.next_other.expected_start, tz)}
                 </span>
                 <span>{room.next_other.name}</span>

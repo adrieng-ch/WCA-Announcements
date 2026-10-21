@@ -130,11 +130,21 @@ type Counts struct {
 }
 
 type FullState struct {
-	CompetitionID  string          `json:"competition_id"`
-	Timezone       string          `json:"timezone"`
-	ScheduleErrors []wcif.Mismatch `json:"schedule_errors"`
-	GeneratedAt    string          `json:"generated_at"`
-	Rooms          []RoomView      `json:"rooms"`
+	CompetitionID string `json:"competition_id"`
+	// CompetitionName: the WCIF's human-readable name ("Swiss Nationals
+	// 2026") for headers; falls back to the id.
+	CompetitionName string          `json:"competition_name"`
+	Timezone        string          `json:"timezone"`
+	ScheduleErrors  []wcif.Mismatch `json:"schedule_errors"`
+	GeneratedAt     string          `json:"generated_at"`
+	Rooms           []RoomView      `json:"rooms"`
+}
+
+func nameOr(name, id string) string {
+	if name != "" {
+		return name
+	}
+	return id
 }
 
 func iso(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
@@ -375,12 +385,15 @@ func nextOtherOf(ctx context.Context, s store.Store, compID string, roomID int64
 		return nil, err
 	}
 	// Lunch is scheduled in one room but every stage stops for it: a stage
-	// without its own logistics block coming first announces it too.
+	// without its own logistics block coming first announces it too -- but
+	// only one that has rounds that day after it (a side room idle until
+	// tomorrow didn't stop for today's lunch).
 	brk, err := s.NextBreak(ctx, compID, anchor)
 	if err != nil {
 		return nil, err
 	}
-	if brk != nil && (other == nil || brk.ScheduledStart.Before(other.ScheduledStart)) {
+	if brk != nil && len(nextRounds) > 0 && sameLocalDate(brk.ScheduledStart, nextRounds[0].ScheduledStart, loc) &&
+		(other == nil || brk.ScheduledStart.Before(other.ScheduledStart)) {
 		other = brk
 	}
 	if other == nil {
@@ -459,7 +472,7 @@ func FullStateOf(ctx context.Context, s store.Store, compID string, lookahead in
 		return nil, err
 	}
 	if comp == nil {
-		return &FullState{CompetitionID: compID, Rooms: []RoomView{}, ScheduleErrors: []wcif.Mismatch{}, GeneratedAt: iso(now())}, nil
+		return &FullState{CompetitionID: compID, CompetitionName: compID, Rooms: []RoomView{}, ScheduleErrors: []wcif.Mismatch{}, GeneratedAt: iso(now())}, nil
 	}
 	var mism []wcif.Mismatch
 	if raw := comp.ScheduleErrorsRaw; raw != "" {
@@ -483,7 +496,7 @@ func FullStateOf(ctx context.Context, s store.Store, compID string, lookahead in
 		}
 	}
 	return &FullState{
-		CompetitionID: comp.ID, Timezone: comp.Timezone,
+		CompetitionID: comp.ID, CompetitionName: nameOr(comp.Name, comp.ID), Timezone: comp.Timezone,
 		ScheduleErrors: mism, GeneratedAt: iso(now()), Rooms: views,
 	}, nil
 }

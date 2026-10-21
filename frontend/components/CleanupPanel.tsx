@@ -346,9 +346,12 @@ export function CleanupPanel({
             Nothing resolved yet.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-140 border-collapse text-[13px]">
-              <thead>
+          // its own scroll area: a long list mustn't push the report itself
+          // screens down; a readable width that scrolls sideways on phones
+          // rather than squeezing every column
+          <div className="max-h-[60vh] overflow-auto">
+            <table className="w-full min-w-[52rem] border-collapse text-[13px]">
+              <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-white dark:[&_th]:bg-neutral-900">
                 <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-wide text-neutral-400 dark:border-neutral-800">
                   <th className="px-2 py-1.5 text-left font-semibold">When</th>
                   <th className="px-2 py-1.5 text-left font-semibold">

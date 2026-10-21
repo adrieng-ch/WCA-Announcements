@@ -301,7 +301,7 @@ const Card = function Card({
           data-advance
           onClick={() => void doAction("advance")}
           disabled={readOnly || pending !== null}
-          className="mt-1 self-start rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-40"
+          className="mt-1 w-full rounded-lg bg-blue-600 px-3 py-3 text-sm font-semibold text-white disabled:opacity-40 sm:py-2.5"
         >
           {pending === "advance"
             ? "…"
@@ -468,7 +468,13 @@ const Card = function Card({
         {ss.next_started.round_name}
       </span>
     );
-  else if (ss && !ss.solo && ss.in_sync && ss.basis === "current")
+  else if (
+    ss &&
+    !ss.solo &&
+    ss.in_sync &&
+    ss.basis === "current" &&
+    !r.parallel_started // the warning below would contradict it
+  )
     sync = (
       <span className="text-emerald-600 dark:text-emerald-500">
         ✓ in sync with the other stage{ss.siblings.length > 1 ? "s" : ""}
@@ -551,7 +557,9 @@ const Card = function Card({
           {fmtHM(r.next_other.expected_start, tz)}
         </div>
       )}
-      <div className="min-h-[1.25em] text-[12.5px]">{sync}</div>
+      {!r.parallel_started && (
+        <div className="min-h-[1.25em] text-[12.5px]">{sync}</div>
+      )}
       <ParallelWarning r={r} />
       <StageNotes
         compId={compId}
@@ -617,9 +625,9 @@ function ParallelWarning({ r }: { r: RoomView }) {
   return (
     <div
       role={late ? "alert" : undefined}
-      className={`rounded-md px-2 py-1 text-[12.5px] ${
+      className={`text-[12.5px] ${
         late
-          ? "bg-red-50 font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-400"
+          ? "-mx-2 rounded-md bg-red-50 px-2 py-1 font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-400"
           : "text-amber-700 dark:text-amber-500"
       }`}
     >
@@ -808,9 +816,10 @@ export function AdminConsole({ compId }: { compId: string }) {
 
   return (
     <div>
-      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-4 border-b border-neutral-300 bg-white px-5 py-3 dark:border-neutral-700 dark:bg-neutral-900">
-        <h1 className="text-[15px] font-semibold">
-          {(state?.competition_id ?? "Organizer") + " · organizer console"}
+      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-neutral-300 bg-white px-5 py-3 dark:border-neutral-700 dark:bg-neutral-900">
+        <h1 className="min-w-0 truncate text-[15px] font-semibold">
+          {state?.competition_name ?? state?.competition_id ?? compId}
+          <span className="font-normal text-neutral-500"> · console</span>
         </h1>
         <span className="flex-1" />
         <span className="tabular-nums text-sm text-neutral-500">{clock}</span>
@@ -828,53 +837,59 @@ export function AdminConsole({ compId }: { compId: string }) {
           <span
             className={`h-1.5 w-1.5 rounded-full ${status === "live" ? "bg-emerald-500" : "animate-pulse bg-amber-500"}`}
           />
-          {status === "live" ? "live" : "reconnecting"}
+          {status === "live"
+            ? "live"
+            : status === "connecting"
+              ? "connecting"
+              : "reconnecting"}
         </span>
-        {!readOnly && state?.rooms.length ? (
-          <button
-            onClick={() => void doReconcile()}
-            disabled={syncing}
-            className="text-sm text-blue-600 disabled:opacity-50 dark:text-blue-400"
-            title="pull the delegate's latest schedule edits from WCA"
-          >
-            {syncing ? "Syncing…" : "Sync schedule"}
-          </button>
-        ) : null}
-        {!readOnly && session?.logged_in ? (
-          <label
-            className="cursor-pointer text-sm text-blue-600 dark:text-blue-400"
-            title="upload a WCIF file to WCA (replaces the competition's WCIF there)"
-          >
-            Upload WCIF
-            <input
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
+        <nav className="-mx-1 flex basis-full items-center gap-4 overflow-x-auto whitespace-nowrap px-1 sm:basis-auto">
+          {!readOnly && state?.rooms.length ? (
+            <button
+              onClick={() => void doReconcile()}
               disabled={syncing}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (f) void doPushWCIF(f);
-              }}
-            />
-          </label>
-        ) : null}
-        <Link
-          href={`/${compId}/report`}
-          className="text-sm text-blue-600 dark:text-blue-400"
-        >
-          Report
-        </Link>
-        <a
-          href={`/api/competitions/${compId}/wcif.json`}
-          className="text-sm text-blue-600 dark:text-blue-400"
-          title="the raw WCIF this competition was last loaded from, for debugging"
-        >
-          WCIF
-        </a>
-        <Link href="/" className="text-sm text-blue-600 dark:text-blue-400">
-          Change competition
-        </Link>
+              className="text-sm text-blue-600 disabled:opacity-50 dark:text-blue-400"
+              title="pull the delegate's latest schedule edits from WCA"
+            >
+              {syncing ? "Syncing…" : "Sync schedule"}
+            </button>
+          ) : null}
+          {!readOnly && session?.logged_in ? (
+            <label
+              className="cursor-pointer text-sm text-blue-600 dark:text-blue-400"
+              title="upload a WCIF file to WCA (replaces the competition's WCIF there)"
+            >
+              Upload WCIF
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                disabled={syncing}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void doPushWCIF(f);
+                }}
+              />
+            </label>
+          ) : null}
+          <Link
+            href={`/${compId}/report`}
+            className="text-sm text-blue-600 dark:text-blue-400"
+          >
+            Report
+          </Link>
+          <a
+            href={`/api/competitions/${compId}/wcif.json`}
+            className="text-sm text-blue-600 dark:text-blue-400"
+            title="the raw WCIF this competition was last loaded from, for debugging"
+          >
+            WCIF
+          </a>
+          <Link href="/" className="text-sm text-blue-600 dark:text-blue-400">
+            Change competition
+          </Link>
+        </nav>
       </header>
 
       {syncMsg && (
@@ -926,7 +941,14 @@ export function AdminConsole({ compId }: { compId: string }) {
       )}
 
       <main className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-[repeat(auto-fill,minmax(320px,1fr))]">
-        {(state?.rooms ?? []).length === 0 && (
+        {!state && (
+          <div className="p-4 text-sm text-neutral-500">
+            {status === "reconnecting"
+              ? "Can't reach the server, retrying…"
+              : "Loading…"}
+          </div>
+        )}
+        {state && state.rooms.length === 0 && (
           <div className="rounded-xl border border-neutral-300 bg-white p-4 text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
             No competition loaded.{" "}
             <Link href="/" className="text-blue-600 dark:text-blue-400">

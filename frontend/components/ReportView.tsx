@@ -36,10 +36,6 @@ function num(v: number | null, unit = "") {
   );
 }
 
-function signed(v: number, unit = "m"): string {
-  return `${v > 0 ? "+" : ""}${v}${unit}`;
-}
-
 /** "Day 2 · 09:15": day omitted when it matches the planned day */
 function dayTime(day: number, hm: string | null, refDay = 0): string {
   if (!hm) return "";
@@ -105,7 +101,11 @@ export function ReportView({ compId }: { compId: string }) {
     <div>
       <header className="flex flex-wrap items-baseline gap-3 border-b border-neutral-300 bg-white px-5 py-3.5 dark:border-neutral-700 dark:bg-neutral-900">
         <h1 className="text-[15px] font-semibold">
-          {(rep.competition_id || "Competition") + " · planned vs actual"}
+          {rep.competition_name || rep.competition_id || "Competition"}
+          <span className="font-normal text-neutral-500">
+            {" "}
+            · planned vs actual
+          </span>
         </h1>
         <span className="text-[12.5px] text-neutral-500">
           generated {rep.generated_at.replace("T", " ").replace(/\..*/, "")} UTC
@@ -139,25 +139,39 @@ export function ReportView({ compId }: { compId: string }) {
         >
           Print / PDF
         </button>
-        <a
-          href={`/api/competitions/${compId}/report.csv`}
-          className="print:hidden rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
-        >
-          Download CSV
-        </a>
-        <a
-          href={`/api/competitions/${compId}/log.csv`}
-          className="print:hidden rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
-        >
-          Operator log CSV
-        </a>
-        <a
-          href={`/api/competitions/${compId}/wcif.json`}
-          className="print:hidden rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
-          title="the raw WCIF this competition was last loaded from, for debugging"
-        >
-          Download WCIF
-        </a>
+        <details className="relative print:hidden">
+          <summary className="cursor-pointer list-none rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400">
+            Download ▾
+          </summary>
+          <div className="absolute right-0 z-20 mt-1 flex w-56 flex-col rounded-lg border border-neutral-300 bg-white py-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
+            {[
+              [
+                "report.csv",
+                "Report (CSV)",
+                "every activity, planned vs actual",
+              ],
+              [
+                "log.csv",
+                "Operator log (CSV)",
+                "every click, adjust and resolve",
+              ],
+              [
+                "wcif.json",
+                "WCIF (JSON)",
+                "the raw schedule this was loaded from, for debugging",
+              ],
+            ].map(([file, label, hint]) => (
+              <a
+                key={file}
+                href={`/api/competitions/${compId}/${file}`}
+                title={hint}
+                className="px-3 py-1.5 text-blue-600 hover:bg-neutral-100 dark:text-blue-400 dark:hover:bg-neutral-800"
+              >
+                {label}
+              </a>
+            ))}
+          </div>
+        </details>
         <Link
           href={`/${compId}/admin`}
           className="print:hidden text-sm text-blue-600 dark:text-blue-400"
@@ -166,7 +180,7 @@ export function ReportView({ compId }: { compId: string }) {
         </Link>
       </header>
 
-      <main className="mx-auto max-w-5xl p-5">
+      <main className="mx-auto max-w-6xl p-5">
         {!rep.complete && (
           <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-700 print:hidden dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-400">
             ⚠ Provisional report:{" "}
@@ -187,7 +201,9 @@ export function ReportView({ compId }: { compId: string }) {
             <span className="font-semibold">Overall progress</span>
             <span className="text-neutral-500">
               {o.ran} / {o.activities} activities run
-              {o.not_run ? ` · ${o.not_run} skipped` : ""}
+              {o.not_run
+                ? ` · ${o.not_run} ${rep.complete ? "skipped" : "not run yet"}`
+                : ""}
             </span>
           </div>
           <div className="h-2 overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800">
@@ -206,10 +222,13 @@ export function ReportView({ compId }: { compId: string }) {
           const sd = rm.start_delta;
           const meta = [
             `ran ${rm.ran}/${rm.activities}`,
-            sd ? `mean start ${signed(sd.mean_min)}` : "",
-            sd ? `worst ${signed(sd.max_min)}` : "",
-            rm.actual_window_min != null && rm.planned_window_min != null
-              ? `ran ${signed(Math.round(rm.actual_window_min - rm.planned_window_min))} vs plan`
+            sd ? `mean start ${deltaLabel(sd.mean_min).text}` : "",
+            sd ? `worst ${deltaLabel(sd.max_min).text}` : "",
+            // the whole-stage comparison only means something once it's done
+            rm.ran === rm.activities &&
+            rm.actual_window_min != null &&
+            rm.planned_window_min != null
+              ? `ran ${deltaLabel(rm.actual_window_min - rm.planned_window_min).text} vs plan`
               : "",
           ]
             .filter(Boolean)

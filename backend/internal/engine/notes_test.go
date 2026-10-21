@@ -103,3 +103,21 @@ func TestRoomViewNotes(t *testing.T) {
 		t.Fatalf("the new current has no note yet, got %q", rv.Current.Note)
 	}
 }
+
+// Lunch is in Red Stage's schedule only; Green Side Room has nothing on day
+// 1, so it must not announce day 1's lunch (it isn't stopping for it).
+func TestVenueBreakOnlyOnActiveDay(t *testing.T) {
+	ctx := context.Background()
+	s := snSeeded(t)
+	rv, err := RoomViewOf(ctx, s, snID, 4, 2) // Green Side Room: first round on day 2
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rv.NextOther != nil && rv.NextOther.Name == "Lunch" {
+		t.Fatalf("an idle side room shouldn't announce another day's lunch: %+v", rv.NextOther)
+	}
+	fs, _ := FullStateOf(ctx, s, snID, 2)
+	if fs.CompetitionName != "Swiss Nationals 2026" {
+		t.Fatalf("competition_name = %q", fs.CompetitionName)
+	}
+}

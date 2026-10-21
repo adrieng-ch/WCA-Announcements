@@ -129,14 +129,15 @@ type LogEntryDTO struct {
 }
 
 type Report struct {
-	CompetitionID string           `json:"competition_id"`
-	Timezone      string           `json:"timezone"`
-	GeneratedAt   string           `json:"generated_at"`
-	Complete      bool             `json:"complete"`
-	Rooms         []RoomSummary    `json:"rooms"`
-	Overall       Overall          `json:"overall"`
-	Activities    []ReportActivity `json:"activities"`
-	OperatorLog   []LogEntryDTO    `json:"operator_log"`
+	CompetitionID   string           `json:"competition_id"`
+	CompetitionName string           `json:"competition_name"`
+	Timezone        string           `json:"timezone"`
+	GeneratedAt     string           `json:"generated_at"`
+	Complete        bool             `json:"complete"`
+	Rooms           []RoomSummary    `json:"rooms"`
+	Overall         Overall          `json:"overall"`
+	Activities      []ReportActivity `json:"activities"`
+	OperatorLog     []LogEntryDTO    `json:"operator_log"`
 	// NonSimultaneousStarts: [] when every split round started together.
 	NonSimultaneousStarts []NonSimultaneousStart `json:"non_simultaneous_starts"`
 }
@@ -225,9 +226,9 @@ func ScheduleReport(ctx context.Context, s store.Store, compID string, at time.T
 	if err != nil {
 		return nil, err
 	}
-	tz := ""
+	tz, compName := "", compID
 	if comp != nil {
-		tz = comp.Timezone
+		tz, compName = comp.Timezone, nameOr(comp.Name, compID)
 	}
 	loc := loadLoc(tz)
 
@@ -394,7 +395,7 @@ func ScheduleReport(ctx context.Context, s store.Store, compID string, at time.T
 	}
 
 	return &Report{
-		CompetitionID: compID, Timezone: tz,
+		CompetitionID: compID, CompetitionName: compName, Timezone: tz,
 		GeneratedAt: iso(at), Complete: complete,
 		Rooms: roomSummaries(trackable, loc), Overall: overallSummary(trackable),
 		Activities: acts, OperatorLog: logs,

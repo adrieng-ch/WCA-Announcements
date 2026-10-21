@@ -326,7 +326,8 @@ Stats only count rounds, so breaks never skew them. Live, too: the
 console/TV "next other" (`nextOtherOf`) takes the earlier of the room's own
 next logistics block and `store.NextBreak` (next lunch/dinner in ANY room;
 its SQL code list must match `engine.breakCodes`), so every stage
-announces lunch.
+announces lunch -- but only a stage whose next round is the same local day
+(an idle side room doesn't announce a day it isn't running).
 
 **`PUT .../activities/{id}/note`** `{note}`: a free-text note on one
 schedule line, e.g. why it ran late (`engine.SetNote`, max 500 chars,
@@ -439,6 +440,9 @@ does not surface assignments.
   cheap addition if ever needed, just not built.
 - Multi-venue: `wcif.Load` still takes `venues[0]` only.
 - SSE reconnect just refetches full state after a 2s delay: no backoff cap
-  or missed-event replay. Fine for a comp-hall LAN.
+  or missed-event replay. Fine for a comp-hall LAN. `useLiveState` also
+  does one plain `GET .../state` up front, so pages fill in immediately
+  and still load where the event stream is blocked. `FullState` and the
+  report carry `competition_name` for headers.
 - Per-competitor cross-room lookup ("where is Jane now?"): assignments are
   stored per activity, not indexed by person.

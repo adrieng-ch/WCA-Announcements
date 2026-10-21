@@ -129,9 +129,9 @@ export function StageNotes({
                   key={a.activity_id}
                   onClick={() => open(a)}
                   className="text-blue-600 dark:text-blue-400"
-                  title="explain this item, e.g. why it ran late (shown in the report)"
+                  title={`note on ${label(a)}: explain it, e.g. why it ran late (shown in the report)`}
                 >
-                  + note {when === "previous" ? `on ${label(a)}` : ""}
+                  {when === "previous" ? "+ note on previous" : "+ note"}
                 </button>
               ))}
           </div>

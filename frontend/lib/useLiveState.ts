@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { getState } from "./api";
 import type { FullState } from "./types";
 
 type Status = "connecting" | "live" | "reconnecting";
@@ -22,6 +23,17 @@ export function useLiveState(compId: string): {
   useEffect(() => {
     let es: EventSource | null = null;
     let stopped = false;
+
+    // A plain fetch first: the page fills in right away, and still loads
+    // where something on the network blocks the event stream.
+    getState(compId)
+      .then((s) => {
+        if (!stopped && !latest.current) {
+          latest.current = s;
+          setState(s);
+        }
+      })
+      .catch(() => {});
 
     const connect = () => {
       es = new EventSource(`/api/competitions/${compId}/events`);

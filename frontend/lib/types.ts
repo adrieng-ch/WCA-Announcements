@@ -92,6 +92,8 @@ export interface Mismatch {
 }
 
 export interface FullState {
+  /** human-readable ("Swiss Nationals 2026"); the id when unknown */
+  competition_name?: string;
   competition_id: string;
   timezone: string;
   schedule_errors: Mismatch[];
@@ -196,6 +198,7 @@ export interface RoomSummary {
 
 export interface Report {
   competition_id: string;
+  competition_name?: string;
   timezone: string;
   generated_at: string;
   complete: boolean;
