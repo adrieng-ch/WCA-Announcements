@@ -82,6 +82,8 @@ export function CleanupPanel({
 }) {
   const [data, setData] = useState<Cleanup | null>(null);
   const [tab, setTab] = useState<Tab>("review");
+  // null until the user toggles it: then open iff there's something to review
+  const [open, setOpen] = useState<boolean | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [err, setErr] = useState("");
 
@@ -129,6 +131,15 @@ export function CleanupPanel({
     );
   const review = data?.suggestions ?? [];
   const resolved = data?.resolved ?? [];
+  // An API from before the Resolved tab sends no `resolved` at all: say so,
+  // rather than vanishing once everything's resolved.
+  if (data && !("resolved" in data))
+    return (
+      <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-[13px] text-amber-700 print:hidden dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-400">
+        The API is older than this page: restart or redeploy it to see the data
+        cleanup (including resolved items).
+      </div>
+    );
   // nothing flagged and nothing ever resolved: no panel at all
   if (review.length === 0 && resolved.length === 0) return null;
   // the last item to review was just resolved: follow it rather than show
@@ -257,7 +268,8 @@ export function CleanupPanel({
 
   return (
     <details
-      open={review.length > 0}
+      open={open ?? review.length > 0}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
       className="mb-5 rounded-xl border border-neutral-300 bg-white print:hidden dark:border-neutral-700 dark:bg-neutral-900"
     >
       <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">
@@ -265,9 +277,14 @@ export function CleanupPanel({
         <span className="ml-2 text-[12.5px] font-normal text-neutral-500">
           {review.length > 0
             ? `${fixes} suggested correction${fixes === 1 ? "" : "s"} · ${review.length - fixes} to check by hand`
-            : "all reviewed"}
+            : "all reviewed ✓"}
           {resolved.length > 0 && ` · ${resolved.length} resolved`}
         </span>
+        {review.length === 0 && !(open ?? false) && (
+          <span className="ml-2 text-[12.5px] font-normal text-blue-600 dark:text-blue-400">
+            show resolved ▸
+          </span>
+        )}
       </summary>
       <div className="border-t border-neutral-200 px-4 py-3 dark:border-neutral-800">
         <div

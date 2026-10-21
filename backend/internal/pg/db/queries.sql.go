@@ -683,8 +683,10 @@ func (q *Queries) LatestDone(ctx context.Context, arg LatestDoneParams) (Activit
 const listCompetitions = `-- name: ListCompetitions :many
 SELECT
   c.id, c.name, c.timezone, c.created_at, c.updated_at,
-  count(r.id) AS room_count,
-  count(*) FILTER (WHERE a.status IN ('pending','current') AND a.in_schedule AND a.is_round) AS open_count
+  -- DISTINCT: rooms x activities are joined, so each would count once per
+  -- row of the other (a 4-room comp read as 732 rooms)
+  count(DISTINCT r.id) AS room_count,
+  count(DISTINCT a.id) FILTER (WHERE a.status IN ('pending','current') AND a.in_schedule AND a.is_round) AS open_count
 FROM competitions c
 LEFT JOIN rooms r ON r.competition_id = c.id
 LEFT JOIN activities a ON a.competition_id = c.id

@@ -277,10 +277,10 @@ report page's "Data cleanup" panel applies a suggestion via
 `PATCH .../times`, so it is logged as `adjust`. An activity with an
 `adjust` in the log is never flagged "overlong"/"impossible" again (a
 human set those times); `POST .../activities/{id}/resolve` logs a
-`resolve` action (migration `0009`), keeping its recorded times: it moves
+`resolve` action (allowed by the action constraint in `0002`, the ONE place it may be defined: migrations re-run every boot, see `pg.TestActionConstraint`), keeping its recorded times: it moves
 from `suggestions` to the response's `resolved` list (with `resolved_at`
 and what the rules still say, never suggested times), shown in the
-panel's "Resolved" tab. `.../unresolve` (`0011`) reopens it; the latest of
+panel's "Resolved" tab. `.../unresolve` reopens it; the latest of
 the two in the log wins.
 
 **Round smoothing** (rule 7, `round_overrun`): a round's last group on a
