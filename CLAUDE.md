@@ -242,7 +242,7 @@ Everything else lives under `/api/competitions/{compID}/...`:
 `GET .../state` · `GET .../state/{roomID}` · `GET .../events` (SSE, one hub
 per competition) · `POST .../rooms/{roomID}/{advance|finish|revert|
 timer_start|timer_clear|day_end|day_start}` ·
-`PATCH .../activities/{id}/times` · `POST .../activities/{id}/resolve` ·
+`PATCH .../activities/{id}/times` · `POST .../activities/{id}/{resolve|unresolve}` ·
 `PUT .../activities/{id}/note` ·
 `PATCH .../rooms/{roomID}/day-mark` ·
 `POST .../setup` [`?force=true`] · `POST .../reconcile` ·
@@ -277,8 +277,11 @@ report page's "Data cleanup" panel applies a suggestion via
 `PATCH .../times`, so it is logged as `adjust`. An activity with an
 `adjust` in the log is never flagged "overlong"/"impossible" again (a
 human set those times); `POST .../activities/{id}/resolve` logs a
-`resolve` action (migration `0009`) and hides that activity from the
-cleanup for good, keeping its recorded times. The log matches on
+`resolve` action (migration `0009`), keeping its recorded times: it moves
+from `suggestions` to the response's `resolved` list (with `resolved_at`
+and what the rules still say, never suggested times), shown in the
+panel's "Resolved" tab. `.../unresolve` (`0011`) reopens it; the latest of
+the two in the log wins. The log matches on
 `activity_id`, not code (lunch has the same code every day).
 
 **Breaks are venue-wide but stored in one room** (`breaks.go`): the WCIF
@@ -300,7 +303,10 @@ schedule line, e.g. why it ran late (`engine.SetNote`, max 500 chars,
 blank deletes; any status). Stored in `activity_notes` (migration `0010`,
 its own table so `SELECT * FROM activities` stays untouched; cascades with
 the activity) with who/when; shown under the line in the report (also on
-derived break copies) and as the CSV's last column. Tested against
+derived break copies) and as the CSV's last column. Live, the console
+(`components/StageNotes.tsx`) notes the current item or `RoomView.previous`
+(the stage's last finished round, always populated now); both carry
+`ActivityDTO.note`, and saving broadcasts state. The TV never shows notes. Tested against
 `fixtures/activities_export.csv`, a real post-comp `activities` dump.
 
 **`POST .../reconcile`**: re-pull _that_ competition's public WCIF and

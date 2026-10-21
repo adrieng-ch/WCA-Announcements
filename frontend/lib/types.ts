@@ -18,6 +18,8 @@ export interface Activity {
   group_index?: number;
   group_count?: number;
   group_label?: string;
+  /** organizer's note (why it ran late, ...); "" if none. Console only. */
+  note: string;
 }
 
 export interface SiblingStatus {
@@ -51,6 +53,8 @@ export interface RoomView {
   room_id: number;
   room_name: string;
   current: Activity | null;
+  /** the last round this stage finished; null before the first finish */
+  previous: Activity | null;
   next_up: Activity[];
   counts: { done: number; pending: number };
   can_revert: boolean;
@@ -229,6 +233,9 @@ export interface CleanupSuggestion {
   issues: { kind: string; message: string }[];
   /** "" = review only: no suggested times, needs a human */
   confidence: "high" | "low" | "";
+  /** when it was marked resolved: only on Cleanup.resolved entries */
+  resolved_at?: string;
+  resolved_at_hm?: string;
   actual_start_utc: string | null;
   actual_end_utc: string | null;
   actual_start_hm: string | null;
@@ -243,4 +250,6 @@ export interface Cleanup {
   competition_id: string;
   timezone: string;
   suggestions: CleanupSuggestion[];
+  /** marked resolved: kept as recorded, never with suggested times */
+  resolved: CleanupSuggestion[];
 }

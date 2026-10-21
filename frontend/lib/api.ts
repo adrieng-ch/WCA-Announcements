@@ -174,6 +174,23 @@ export async function resolveCleanup(
     );
 }
 
+// Reopen a resolved cleanup item: it's flagged (and fixable) again.
+export async function unresolveCleanup(
+  compId: string,
+  activityId: number,
+): Promise<void> {
+  const res = await fetch(
+    `/api/competitions/${compId}/activities/${activityId}/unresolve`,
+    { method: "POST", credentials: "same-origin" },
+  );
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok)
+    throw new ApiError(
+      (body as { error?: string }).error ?? `HTTP ${res.status}`,
+      res.status,
+    );
+}
+
 export async function adjustDayMark(
   compId: string,
   roomId: number,

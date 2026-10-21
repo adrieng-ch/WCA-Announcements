@@ -29,6 +29,10 @@ type ActivityDTO struct {
 	GroupIndex     *int    `json:"group_index,omitempty"`
 	GroupCount     *int    `json:"group_count,omitempty"`
 	GroupLabel     string  `json:"group_label,omitempty"`
+	// Note: the organizer's explanation for this line (SetNote), "" if none.
+	// Filled on a RoomView's current/previous only; console-only, the TV
+	// doesn't show it.
+	Note string `json:"note"`
 }
 
 type SiblingDTO struct {
@@ -57,9 +61,12 @@ type NextStarted struct {
 }
 
 type RoomView struct {
-	RoomID        int64          `json:"room_id"`
-	RoomName      string         `json:"room_name"`
-	Current       *ActivityDTO   `json:"current"`
+	RoomID   int64        `json:"room_id"`
+	RoomName string       `json:"room_name"`
+	Current  *ActivityDTO `json:"current"`
+	// Previous: the last round this stage finished, so a delay can still be
+	// noted on it after the stage moved on. nil before the first finish.
+	Previous      *ActivityDTO   `json:"previous"`
 	NextUp        []ActivityDTO  `json:"next_up"`
 	Counts        Counts         `json:"counts"`
 	CanRevert     bool           `json:"can_revert"`
@@ -242,15 +249,29 @@ func RoomViewOf(ctx context.Context, s store.Store, compID string, roomID int64,
 		tz = comp.Timezone
 	}
 	loc := loadLoc(tz)
-	// Only fetched when needed: nextOtherOf's drift baseline once nothing is
-	// current, and (below) the day number of a room that's marked ended.
+	prev, err := s.LatestDone(ctx, compID, roomID)
+	if err != nil {
+		return nil, err
+	}
+	prevDTO, err := withGroupInfo(ctx, s, compID, roomID, toActivityDTO(prev))
+	if err != nil {
+		return nil, err
+	}
+	notes, err := s.ActivityNotes(ctx, compID)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range []*ActivityDTO{curDTO, prevDTO} {
+		if d != nil {
+			d.Note = notes[d.ActivityID].Note
+		}
+	}
+	// latestDone only once nothing is current: nextOtherOf's drift baseline,
+	// and (below) the day number of a room that's marked ended.
 	var latestDone *store.Activity
 	canRevert := cur != nil
 	if cur == nil {
-		latestDone, err = s.LatestDone(ctx, compID, roomID)
-		if err != nil {
-			return nil, err
-		}
+		latestDone = prev
 		// a Finish is revertible too (see Revert)
 		last, err := s.LastAnnouncement(ctx, compID, roomID)
 		if err != nil {
@@ -301,7 +322,7 @@ func RoomViewOf(ctx context.Context, s store.Store, compID string, roomID int64,
 		}
 	}
 	return &RoomView{
-		RoomID: room.ID, RoomName: room.Name, Current: curDTO, NextUp: nextUp,
+		RoomID: room.ID, RoomName: room.Name, Current: curDTO, Previous: prevDTO, NextUp: nextUp,
 		Counts: Counts{Done: done, Pending: pending}, CanRevert: canRevert, SiblingStatus: ss,
 		Assignments: asg, DayEnded: isDayEnded, EndedDayNumber: endedDay, NextDayNumber: nextDay,
 		NextOther: nextOther, ConcurrentOthers: concurrentOthers, DayEndedAt: dayEndedAt,

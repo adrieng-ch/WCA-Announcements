@@ -23,6 +23,7 @@ import {
   startedLateMin,
   toDatetimeLocal,
 } from "@/lib/format";
+import { StageNotes } from "@/components/StageNotes";
 import type { CompetitionSession, RoomView } from "@/lib/types";
 import { FMC_TIMER_MIN, useCountdown } from "@/lib/useCountdown";
 import { useLiveState } from "@/lib/useLiveState";
@@ -193,6 +194,12 @@ const Card = function Card({
         <div className="text-[12.5px] text-neutral-400">
           All {total} activities run.
         </div>
+        <StageNotes
+          compId={compId}
+          current={null}
+          previous={r.previous}
+          readOnly={readOnly}
+        />
         {!readOnly && r.can_revert && (
           <button
             onClick={revertClick}
@@ -281,6 +288,12 @@ const Card = function Card({
             )}
           </div>
         )}
+        <StageNotes
+          compId={compId}
+          current={null}
+          previous={r.previous}
+          readOnly={readOnly}
+        />
         <button
           data-advance
           onClick={() => void doAction("advance")}
@@ -439,8 +452,8 @@ const Card = function Card({
     sync = (
       <span className="text-amber-600 dark:text-amber-500">
         ⏳ {ss.started_without_us.join(", ")}{" "}
-        {ss.started_without_us.length > 1 ? "have" : "has"} already started
-        this round
+        {ss.started_without_us.length > 1 ? "have" : "has"} already started this
+        round
       </span>
     );
   else if (ss?.next_started)
@@ -535,6 +548,12 @@ const Card = function Card({
         </div>
       )}
       <div className="min-h-[1.25em] text-[12.5px]">{sync}</div>
+      <StageNotes
+        compId={compId}
+        current={r.current}
+        previous={r.previous}
+        readOnly={readOnly}
+      />
       <div className="mt-1 flex gap-2">
         <button
           data-advance
@@ -846,8 +865,8 @@ export function AdminConsole({ compId }: { compId: string }) {
 
       {notDelegate && (
         <div className="bg-red-100 px-5 py-2 text-[13px] text-red-900 dark:bg-red-950/50 dark:text-red-200">
-          Signed in as <b>{session?.user?.name}</b>, not listed as a delegate
-          of {state?.competition_id ?? "this competition"}. The controls are
+          Signed in as <b>{session?.user?.name}</b>, not listed as a delegate of{" "}
+          {state?.competition_id ?? "this competition"}. The controls are
           read-only.{" "}
           <a href="/logout" className="underline">
             Sign out

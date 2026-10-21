@@ -79,3 +79,27 @@ func TestNextOtherVenueWideBreak(t *testing.T) {
 		t.Fatalf("Blue Stage should show Lunch next, got %+v", rv.NextOther)
 	}
 }
+
+// The console can note the running item and, once the stage moved on, the
+// one it just finished.
+func TestRoomViewNotes(t *testing.T) {
+	ctx := context.Background()
+	s := snSeeded(t)
+	const red = int64(1)
+	first, _ := Advance(ctx, s, snID, red, nil)
+	if err := SetNote(ctx, s, snID, first.ActivityID, "scramblers late", "x"); err != nil {
+		t.Fatal(err)
+	}
+	rv, _ := RoomViewOf(ctx, s, snID, red, 2)
+	if rv.Current == nil || rv.Current.Note != "scramblers late" || rv.Previous != nil {
+		t.Fatalf("current should carry its note, nothing finished yet: %+v / %+v", rv.Current, rv.Previous)
+	}
+	Advance(ctx, s, snID, red, nil)
+	rv, _ = RoomViewOf(ctx, s, snID, red, 2)
+	if rv.Previous == nil || rv.Previous.ActivityID != first.ActivityID || rv.Previous.Note != "scramblers late" {
+		t.Fatalf("previous should be the finished one with its note, got %+v", rv.Previous)
+	}
+	if rv.Current.Note != "" {
+		t.Fatalf("the new current has no note yet, got %q", rv.Current.Note)
+	}
+}

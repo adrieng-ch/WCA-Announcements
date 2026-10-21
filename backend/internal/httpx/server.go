@@ -79,6 +79,7 @@ func (s *Server) Router() http.Handler {
 			r.Post("/rooms/{roomID}/{action}", s.requireOperator(s.handleRoomAction))
 			r.Patch("/activities/{id}/times", s.requireOperator(s.handleAdjustTimes))
 			r.Post("/activities/{id}/resolve", s.requireOperator(s.handleResolveCleanup))
+			r.Post("/activities/{id}/unresolve", s.requireOperator(s.handleUnresolveCleanup))
 			r.Put("/activities/{id}/note", s.requireOperator(s.handleSetNote))
 			r.Patch("/rooms/{roomID}/day-mark", s.requireOperator(s.handleAdjustDayMark))
 		})

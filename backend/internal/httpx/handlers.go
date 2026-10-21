@@ -518,6 +518,7 @@ func (s *Server) handleSetNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.InfoContext(r.Context(), "note set", "competition", compID, "activity", id, s.actor(r))
+	s.broadcastState(context.Background(), compID) // other consoles see it live
 	writeOK(w, map[string]any{"activity_id": id})
 }
 
@@ -526,13 +527,23 @@ func (s *Server) handleSetNote(w http.ResponseWriter, r *http.Request) {
 // handleResolveCleanup marks a flagged activity as checked: it keeps its
 // recorded times and the cleanup stops listing it (engine.ResolveCleanup).
 func (s *Server) handleResolveCleanup(w http.ResponseWriter, r *http.Request) {
+	s.cleanupAction(w, r, "resolved", engine.ResolveCleanup)
+}
+
+// handleUnresolveCleanup reopens a resolved item (engine.UnresolveCleanup).
+func (s *Server) handleUnresolveCleanup(w http.ResponseWriter, r *http.Request) {
+	s.cleanupAction(w, r, "unresolved", engine.UnresolveCleanup)
+}
+
+func (s *Server) cleanupAction(w http.ResponseWriter, r *http.Request, what string,
+	fn func(context.Context, store.Store, string, int64) error) {
 	compID := chi.URLParam(r, "compID")
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
 		writeErr(w, 400, "bad activity id")
 		return
 	}
-	if err := engine.ResolveCleanup(r.Context(), s.store, compID, id); err != nil {
+	if err := fn(r.Context(), s.store, compID, id); err != nil {
 		if errors.Is(err, engine.ErrActivityNotFound) {
 			writeErr(w, 404, err.Error())
 		} else {
@@ -540,7 +551,7 @@ func (s *Server) handleResolveCleanup(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	slog.InfoContext(r.Context(), "cleanup resolved", "competition", compID, "activity", id, s.actor(r))
+	slog.InfoContext(r.Context(), "cleanup "+what, "competition", compID, "activity", id, s.actor(r))
 	writeOK(w, map[string]int64{"activity_id": id})
 }
 

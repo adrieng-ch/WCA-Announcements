@@ -35,30 +35,37 @@ type CleanupIssue struct {
 // CleanupSuggestion is one activity's findings. Suggested* are nil when the
 // issue needs a human (there's no sensible automatic correction).
 type CleanupSuggestion struct {
-	ActivityID        int64          `json:"activity_id"`
-	Room              string         `json:"room"`
-	ActivityCode      string         `json:"activity_code"`
-	Name              string         `json:"name"`
-	IsRound           bool           `json:"is_round"`
-	DayNumber         int            `json:"day_number"`
-	ScheduledStartHM  string         `json:"scheduled_start_hm"`
-	ScheduledEndHM    string         `json:"scheduled_end_hm"`
-	Issues            []CleanupIssue `json:"issues"`
-	Confidence        string         `json:"confidence"` // "" for review-only
-	ActualStartUTC    *string        `json:"actual_start_utc"`
-	ActualEndUTC      *string        `json:"actual_end_utc"`
-	ActualStartHM     *string        `json:"actual_start_hm"`
-	ActualEndHM       *string        `json:"actual_end_hm"`
-	SuggestedStartUTC *string        `json:"suggested_start_utc"`
-	SuggestedEndUTC   *string        `json:"suggested_end_utc"`
-	SuggestedStartHM  *string        `json:"suggested_start_hm"`
-	SuggestedEndHM    *string        `json:"suggested_end_hm"`
+	ActivityID       int64          `json:"activity_id"`
+	Room             string         `json:"room"`
+	ActivityCode     string         `json:"activity_code"`
+	Name             string         `json:"name"`
+	IsRound          bool           `json:"is_round"`
+	DayNumber        int            `json:"day_number"`
+	ScheduledStartHM string         `json:"scheduled_start_hm"`
+	ScheduledEndHM   string         `json:"scheduled_end_hm"`
+	Issues           []CleanupIssue `json:"issues"`
+	Confidence       string         `json:"confidence"` // "" for review-only
+	// ResolvedAt: when it was marked resolved (only in Cleanup.Resolved).
+	ResolvedAt        *string `json:"resolved_at,omitempty"`
+	ResolvedAtHM      *string `json:"resolved_at_hm,omitempty"`
+	ActualStartUTC    *string `json:"actual_start_utc"`
+	ActualEndUTC      *string `json:"actual_end_utc"`
+	ActualStartHM     *string `json:"actual_start_hm"`
+	ActualEndHM       *string `json:"actual_end_hm"`
+	SuggestedStartUTC *string `json:"suggested_start_utc"`
+	SuggestedEndUTC   *string `json:"suggested_end_utc"`
+	SuggestedStartHM  *string `json:"suggested_start_hm"`
+	SuggestedEndHM    *string `json:"suggested_end_hm"`
 }
 
 type Cleanup struct {
 	CompetitionID string              `json:"competition_id"`
 	Timezone      string              `json:"timezone"`
 	Suggestions   []CleanupSuggestion `json:"suggestions"`
+	// Resolved: activities someone marked resolved, with what the rules
+	// would still say about them (issues may be empty if nothing does any
+	// more). Never carry suggested times; reopen one to get them back.
+	Resolved []CleanupSuggestion `json:"resolved"`
 }
 
 // cw is one activity's working copy.
@@ -114,18 +121,21 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 	dayOf := dayIndexer(rows, loc)
 	// Activities whose times someone already corrected by hand: their
 	// duration is a human decision now, not something to second-guess. And
-	// ones marked resolved: looked at, kept as they are, never shown again.
+	// ones marked resolved: looked at, kept as they are, listed apart. The
+	// log is chronological, so the latest resolve/unresolve wins.
 	logRows, err := s.OperatorLog(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
-	adjusted, resolved := map[int64]bool{}, map[int64]bool{}
+	adjusted, resolvedAt := map[int64]bool{}, map[int64]time.Time{}
 	for _, e := range logRows {
 		switch e.Action {
 		case "adjust":
 			adjusted[e.ActivityID] = true
 		case "resolve":
-			resolved[e.ActivityID] = true
+			resolvedAt[e.ActivityID] = e.OccurredAt
+		case "unresolve":
+			delete(resolvedAt, e.ActivityID)
 		}
 	}
 	clock := func(t *time.Time) string { return t.In(loc).Format("15:04") }
@@ -356,9 +366,10 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 			f.RoomName, clock(w.start), clock(w.end), mins(f.End.Sub(f.Start)), mins(w.planned()))
 	}
 
-	out := []CleanupSuggestion{}
+	out, done := []CleanupSuggestion{}, []CleanupSuggestion{}
 	for _, w := range ws {
-		if len(w.issues) == 0 || resolved[w.a.ID] {
+		at, isResolved := resolvedAt[w.a.ID]
+		if len(w.issues) == 0 && !isResolved {
 			continue
 		}
 		sg := CleanupSuggestion{
@@ -370,6 +381,14 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 			ActualStartUTC:   isop(w.origStart), ActualEndUTC: isop(w.origEnd),
 			ActualStartHM: hm(w.origStart, loc), ActualEndHM: hm(w.origEnd, loc),
 		}
+		if sg.Issues == nil {
+			sg.Issues = []CleanupIssue{}
+		}
+		if isResolved {
+			sg.ResolvedAt, sg.ResolvedAtHM = isop(&at), hm(&at, loc)
+			done = append(done, sg)
+			continue
+		}
 		if !review[w] && (!timeEq(w.start, w.origStart) || !timeEq(w.end, w.origEnd)) {
 			sg.Confidence = ConfidenceHigh
 			if w.low {
@@ -380,23 +399,34 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		}
 		out = append(out, sg)
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if a.DayNumber != b.DayNumber {
-			return a.DayNumber < b.DayNumber
-		}
-		if a.ScheduledStartHM != b.ScheduledStartHM {
-			return a.ScheduledStartHM < b.ScheduledStartHM
-		}
-		return a.Room < b.Room
-	})
-	return &Cleanup{CompetitionID: compID, Timezone: tz, Suggestions: out}, nil
+	for _, list := range [][]CleanupSuggestion{out, done} {
+		sort.SliceStable(list, func(i, j int) bool {
+			a, b := list[i], list[j]
+			if a.DayNumber != b.DayNumber {
+				return a.DayNumber < b.DayNumber
+			}
+			if a.ScheduledStartHM != b.ScheduledStartHM {
+				return a.ScheduledStartHM < b.ScheduledStartHM
+			}
+			return a.Room < b.Room
+		})
+	}
+	return &Cleanup{CompetitionID: compID, Timezone: tz, Suggestions: out, Resolved: done}, nil
 }
 
 // ResolveCleanup marks a flagged activity as looked at: its recorded times
-// stay as they are and the cleanup stops flagging it. Logged as "resolve"
-// (who and when), like an adjust.
+// stay as they are and it moves to the cleanup's resolved list. Logged as
+// "resolve" (when), like an adjust.
 func ResolveCleanup(ctx context.Context, s store.Store, compID string, id int64) error {
+	return logCleanupAction(ctx, s, compID, id, "resolve")
+}
+
+// UnresolveCleanup reopens a resolved activity: the rules flag it again.
+func UnresolveCleanup(ctx context.Context, s store.Store, compID string, id int64) error {
+	return logCleanupAction(ctx, s, compID, id, "unresolve")
+}
+
+func logCleanupAction(ctx context.Context, s store.Store, compID string, id int64, action string) error {
 	return s.WithTx(ctx, func(tx store.Store) error {
 		a, err := tx.ActivityByID(ctx, compID, id)
 		if err != nil {
@@ -405,7 +435,7 @@ func ResolveCleanup(ctx context.Context, s store.Store, compID string, id int64)
 		if a == nil {
 			return fmt.Errorf("%w: %d", ErrActivityNotFound, id)
 		}
-		return tx.AddAnnouncement(ctx, compID, a.RoomID, id, "resolve", now())
+		return tx.AddAnnouncement(ctx, compID, a.RoomID, id, action, now())
 	})
 }
 

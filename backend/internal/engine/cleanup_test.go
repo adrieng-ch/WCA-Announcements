@@ -322,4 +322,34 @@ func TestResolveCleanup(t *testing.T) {
 	if n := len(rep.OperatorLog); n == 0 || rep.OperatorLog[n-1].Action != "resolve" {
 		t.Fatalf("resolve should be in the operator log")
 	}
+
+	// listed apart, with why it was flagged and when it was resolved
+	c, _ := CleanupSuggestions(ctx, s, comp)
+	if len(c.Resolved) != 1 || c.Resolved[0].ActivityID != 6554 || c.Resolved[0].ResolvedAt == nil ||
+		len(c.Resolved[0].Issues) == 0 || c.Resolved[0].Issues[0].Kind != "overlong" {
+		t.Fatalf("want the final in the resolved list with its issue, got %+v", c.Resolved)
+	}
+	// a resolved fixable item never offers its fix
+	if err := ResolveCleanup(ctx, s, comp, 6637); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = CleanupSuggestions(ctx, s, comp)
+	for _, r := range c.Resolved {
+		if r.Confidence != "" || r.SuggestedStartUTC != nil || r.SuggestedEndUTC != nil {
+			t.Fatalf("%s: a resolved item must not carry a suggestion", r.ActivityCode)
+		}
+	}
+
+	// reopening puts it back, suggestion and all
+	if err := UnresolveCleanup(ctx, s, comp, 6637); err != nil {
+		t.Fatal(err)
+	}
+	got = suggestionsByID(t, s, comp)
+	if sg, ok := got[6637]; !ok || sg.Confidence != ConfidenceHigh || sg.SuggestedEndUTC == nil {
+		t.Fatalf("a reopened item should be flagged again with its fix, got %+v", sg)
+	}
+	c, _ = CleanupSuggestions(ctx, s, comp)
+	if len(c.Resolved) != 1 {
+		t.Fatalf("only the final should still be resolved, got %d", len(c.Resolved))
+	}
 }
