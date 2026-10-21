@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useState } from "react";
+import { CleanupPanel } from "@/components/CleanupPanel";
 import { adjustTimes, getCompetitionSession, getReport } from "@/lib/api";
 import { deltaLabel, fromDatetimeLocal, toDatetimeLocal } from "@/lib/format";
 import type { CompetitionSession, Report, ReportActivity } from "@/lib/types";
@@ -39,10 +40,13 @@ export function ReportView({ compId }: { compId: string }) {
   const [rep, setRep] = useState<Report | null>(null);
   const [err, setErr] = useState("");
   const [session, setSession] = useState<CompetitionSession | null>(null);
+  // bumped on every reload so the cleanup panel re-checks after a manual adjust
+  const [rev, setRev] = useState(0);
 
   const load = useCallback(async () => {
     try {
       setRep(await getReport(compId));
+      setRev((r) => r + 1);
     } catch (e) {
       setErr(String(e));
     }
@@ -163,6 +167,8 @@ export function ReportView({ compId }: { compId: string }) {
             />
           </div>
         </div>
+
+        {canEdit && <CleanupPanel compId={compId} rev={rev} onApplied={load} />}
 
         {rooms.map((rm) => {
           const sd = rm.start_delta;
@@ -287,7 +293,7 @@ function ActivityRows({
         compId,
         a.activity_id,
         start ? fromDatetimeLocal(start) : null,
-        a.status === "done" && end ? fromDatetimeLocal(end) : null,
+        hasEnd(a) && end ? fromDatetimeLocal(end) : null,
       );
       setEditing(null);
       await onSaved();
@@ -320,15 +326,17 @@ function ActivityRows({
               ) : (
                 <span className="text-neutral-500">·</span>
               )}
-              {canEdit && a.ran && editing !== a.activity_id && (
-                <button
-                  onClick={() => open(a)}
-                  className="ml-1.5 text-blue-600 print:hidden dark:text-blue-400"
-                  title="correct the recorded times"
-                >
-                  adjust
-                </button>
-              )}
+              {canEdit &&
+                (a.ran || !a.is_round) &&
+                editing !== a.activity_id && (
+                  <button
+                    onClick={() => open(a)}
+                    className="ml-1.5 text-blue-600 print:hidden dark:text-blue-400"
+                    title="correct the recorded times"
+                  >
+                    {a.ran ? "adjust" : "set"}
+                  </button>
+                )}
             </Td>
             <Td right>
               <Delta v={a.start_delta_min} />
@@ -370,7 +378,7 @@ function ActivityRows({
                       className={inputCls}
                     />
                   </label>
-                  {a.status === "done" && (
+                  {hasEnd(a) && (
                     <label className="flex items-center gap-1">
                       end
                       <input
@@ -406,6 +414,11 @@ function ActivityRows({
       ))}
     </tbody>
   );
+}
+
+/** a finished round, or a logistics block (only ever set with both times) */
+function hasEnd(a: ReportActivity): boolean {
+  return a.status === "done" || !a.is_round;
 }
 
 function Th({

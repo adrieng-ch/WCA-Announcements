@@ -595,7 +595,7 @@ func (q *Queries) LastAnnouncement(ctx context.Context, arg LastAnnouncementPara
 }
 
 const latestDone = `-- name: LatestDone :one
-SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id, timer_hidden FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'done' ORDER BY scheduled_start DESC LIMIT 1
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id, timer_hidden FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'done' AND is_round ORDER BY scheduled_start DESC LIMIT 1
 `
 
 type LatestDoneParams struct {
@@ -603,6 +603,8 @@ type LatestDoneParams struct {
 	RoomID        int64
 }
 
+// Rounds only: a logistics block (lunch) can be marked done by a post-comp
+// time correction, and must never become Revert's "previous" activity.
 func (q *Queries) LatestDone(ctx context.Context, arg LatestDoneParams) (Activity, error) {
 	row := q.db.QueryRow(ctx, latestDone, arg.CompetitionID, arg.RoomID)
 	var i Activity

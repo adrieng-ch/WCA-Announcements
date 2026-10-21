@@ -72,6 +72,7 @@ func (s *Server) Router() http.Handler {
 			r.Get("/state", s.handleState)
 			r.Get("/state/{roomID}", s.handleRoomState)
 			r.Get("/report", s.handleReport)
+			r.Get("/cleanup", s.handleCleanup)
 			r.Get("/report.csv", s.handleReportCSV)
 			r.Get("/log.csv", s.handleLogCSV)
 			r.Get("/wcif.json", s.handleWCIFDownload)

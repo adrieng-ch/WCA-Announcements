@@ -22,6 +22,11 @@ type AdjustResult struct {
 // finished activity (e.g. the organizer clicked Advance a few minutes after
 // the round really began). start is required; end only for a finished
 // activity, and must not precede start.
+//
+// A logistics block (lunch, ...) is never Advanced through, so it has no
+// times of its own; giving it both start and end records when it really
+// happened (the post-comp cleanup does this) and marks it done. It never
+// touches the room pointer: LatestDone/NextPending only consider rounds.
 func AdjustTimes(ctx context.Context, s store.Store, compID string, id int64, start, end *time.Time) (*AdjustResult, error) {
 	var res *AdjustResult
 	err := s.WithTx(ctx, func(tx store.Store) error {
@@ -32,20 +37,32 @@ func AdjustTimes(ctx context.Context, s store.Store, compID string, id int64, st
 		if a == nil {
 			return fmt.Errorf("%w: %d", ErrActivityNotFound, id)
 		}
-		if a.Status != "current" && a.Status != "done" {
-			return ErrCannotAdjust
-		}
 		if start == nil {
 			return fmt.Errorf("%w: actual_start is required", ErrCannotAdjust)
-		}
-		if a.Status == "current" && end != nil {
-			return fmt.Errorf("%w: a running activity has no end time yet", ErrCannotAdjust)
 		}
 		if end != nil && end.Before(*start) {
 			return fmt.Errorf("%w: end is before start", ErrCannotAdjust)
 		}
-		if err := tx.SetActualTimes(ctx, compID, id, start, end); err != nil {
-			return err
+		if !a.IsRound {
+			if end == nil {
+				return fmt.Errorf("%w: a logistics block needs both start and end", ErrCannotAdjust)
+			}
+			if err := tx.MarkCurrent(ctx, compID, id, *start); err != nil {
+				return err
+			}
+			if err := tx.MarkDone(ctx, compID, id, *end); err != nil {
+				return err
+			}
+		} else {
+			if a.Status != "current" && a.Status != "done" {
+				return ErrCannotAdjust
+			}
+			if a.Status == "current" && end != nil {
+				return fmt.Errorf("%w: a running activity has no end time yet", ErrCannotAdjust)
+			}
+			if err := tx.SetActualTimes(ctx, compID, id, start, end); err != nil {
+				return err
+			}
 		}
 		if err := tx.AddAnnouncement(ctx, compID, a.RoomID, id, "adjust", now()); err != nil {
 			return err

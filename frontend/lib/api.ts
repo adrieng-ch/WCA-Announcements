@@ -4,6 +4,7 @@
 // once (see backend/internal/store's doc comment).
 
 import type {
+  Cleanup,
   Competition,
   CompetitionSession,
   FullState,
@@ -26,6 +27,8 @@ export const getState = (compId: string) =>
   get<FullState>(`/api/competitions/${compId}/state`);
 export const getReport = (compId: string) =>
   get<Report>(`/api/competitions/${compId}/report`);
+export const getCleanup = (compId: string) =>
+  get<Cleanup>(`/api/competitions/${compId}/cleanup`);
 
 export const getRoomState = (compId: string, roomId: number) =>
   get<{

@@ -29,7 +29,11 @@ export interface SiblingStatus {
   waiting_on: string[];
   started_without_us: string[];
   // running late: a sibling already started this stage's next round
-  next_started: { round_code: string; round_name: string; rooms: string[] } | null;
+  next_started: {
+    round_code: string;
+    round_name: string;
+    rooms: string[];
+  } | null;
 }
 
 export interface Assignee {
@@ -205,4 +209,33 @@ export interface Report {
     occurred_at_day: number;
     occurred_at_hm: string;
   }[];
+}
+
+// GET .../cleanup: post-competition time corrections (engine.CleanupSuggestions).
+export interface CleanupSuggestion {
+  activity_id: number;
+  room: string;
+  activity_code: string;
+  name: string;
+  is_round: boolean;
+  day_number: number;
+  scheduled_start_hm: string;
+  scheduled_end_hm: string;
+  issues: { kind: string; message: string }[];
+  /** "" = review only: no suggested times, needs a human */
+  confidence: "high" | "low" | "";
+  actual_start_utc: string | null;
+  actual_end_utc: string | null;
+  actual_start_hm: string | null;
+  actual_end_hm: string | null;
+  suggested_start_utc: string | null;
+  suggested_end_utc: string | null;
+  suggested_start_hm: string | null;
+  suggested_end_hm: string | null;
+}
+
+export interface Cleanup {
+  competition_id: string;
+  timezone: string;
+  suggestions: CleanupSuggestion[];
 }

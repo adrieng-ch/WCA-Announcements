@@ -469,6 +469,20 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, rep)
 }
 
+// ---- GET /api/competitions/{compID}/cleanup ----
+
+// handleCleanup lists post-competition time corrections (engine.CleanupSuggestions).
+// Read-only like the report; applying one goes through PATCH .../times.
+func (s *Server) handleCleanup(w http.ResponseWriter, r *http.Request) {
+	compID := chi.URLParam(r, "compID")
+	c, err := engine.CleanupSuggestions(r.Context(), s.store, compID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, c)
+}
+
 // ---- PATCH /api/competitions/{compID}/rooms/{roomID}/day-mark ----
 
 // handleAdjustDayMark corrects the timestamp of a room's most recent

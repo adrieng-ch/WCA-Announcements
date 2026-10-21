@@ -64,7 +64,9 @@ SELECT * FROM activities WHERE competition_id = $1 AND room_id = $2 AND status =
 SELECT * FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'pending' AND is_round ORDER BY scheduled_start LIMIT $3;
 
 -- name: LatestDone :one
-SELECT * FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'done' ORDER BY scheduled_start DESC LIMIT 1;
+-- Rounds only: a logistics block (lunch) can be marked done by a post-comp
+-- time correction, and must never become Revert's "previous" activity.
+SELECT * FROM activities WHERE competition_id = $1 AND room_id = $2 AND status = 'done' AND is_round ORDER BY scheduled_start DESC LIMIT 1;
 
 -- name: Counts :one
 SELECT

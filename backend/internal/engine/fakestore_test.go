@@ -264,7 +264,7 @@ func (f *fakeStore) NextUp(ctx context.Context, compID string, roomID int64, lim
 func (f *fakeStore) LatestDone(ctx context.Context, compID string, roomID int64) (*store.Activity, error) {
 	acts := f.roomActs(compID, roomID)
 	for i := len(acts) - 1; i >= 0; i-- {
-		if acts[i].Status == "done" {
+		if acts[i].Status == "done" && acts[i].IsRound {
 			aa := *acts[i]
 			return &aa, nil
 		}
