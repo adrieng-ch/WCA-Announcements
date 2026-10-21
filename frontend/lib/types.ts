@@ -146,6 +146,11 @@ export interface ReportActivity {
   group_number: number | null;
   round_name: string;
   is_round: boolean;
+  /** a venue-wide break shown on another stage, timed from its rounds; not stored, not adjustable */
+  derived: boolean;
+  /** organizer's explanation for this line ("" = none) */
+  note: string;
+  note_by?: string;
   status: string;
   ran: boolean;
   still_running: boolean;

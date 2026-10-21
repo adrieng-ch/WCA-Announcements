@@ -242,7 +242,9 @@ Everything else lives under `/api/competitions/{compID}/...`:
 `GET .../state` · `GET .../state/{roomID}` · `GET .../events` (SSE, one hub
 per competition) · `POST .../rooms/{roomID}/{advance|finish|revert|
 timer_start|timer_clear|day_end|day_start}` ·
-`PATCH .../activities/{id}/times` · `PATCH .../rooms/{roomID}/day-mark` ·
+`PATCH .../activities/{id}/times` · `POST .../activities/{id}/resolve` ·
+`PUT .../activities/{id}/note` ·
+`PATCH .../rooms/{roomID}/day-mark` ·
 `POST .../setup` [`?force=true`] · `POST .../reconcile` ·
 `GET .../cleanup` · `POST .../wcif` (body = WCIF; PATCHed to WCA as the signed-in user, needs
 `manage_competitions` scope, WCA does the authz; local board unchanged until
@@ -272,7 +274,33 @@ short, far over plan with nothing explaining it; finally breaks get times
 from the gap between rounds. Parallel stages' groups (same `round_code` +
 scheduled start) are the preferred reference. Nothing is written: the
 report page's "Data cleanup" panel applies a suggestion via
-`PATCH .../times`, so it is logged as `adjust`. Tested against
+`PATCH .../times`, so it is logged as `adjust`. An activity with an
+`adjust` in the log is never flagged "overlong"/"impossible" again (a
+human set those times); `POST .../activities/{id}/resolve` logs a
+`resolve` action (migration `0009`) and hides that activity from the
+cleanup for good, keeping its recorded times. The log matches on
+`activity_id`, not code (lunch has the same code every day).
+
+**Breaks are venue-wide but stored in one room** (`breaks.go`): the WCIF
+puts lunch (and e.g. the side event after it) in the main stage only.
+`breakFills` derives, per stage, the span from its last round before the
+break to its first round after, for stages that resume with the first
+round anywhere (a side room idle until 16:30 didn't "have lunch").
+The cleanup times the stored row from its own stage; the report adds a
+`derived: true` copy on every other stage (not stored, not adjustable,
+follows corrections to the rounds around it; also a `derived` CSV column).
+Stats only count rounds, so breaks never skew them. Live, too: the
+console/TV "next other" (`nextOtherOf`) takes the earlier of the room's own
+next logistics block and `store.NextBreak` (next lunch/dinner in ANY room;
+its SQL code list must match `engine.breakCodes`), so every stage
+announces lunch.
+
+**`PUT .../activities/{id}/note`** `{note}`: a free-text note on one
+schedule line, e.g. why it ran late (`engine.SetNote`, max 500 chars,
+blank deletes; any status). Stored in `activity_notes` (migration `0010`,
+its own table so `SELECT * FROM activities` stays untouched; cascades with
+the activity) with who/when; shown under the line in the report (also on
+derived break copies) and as the CSV's last column. Tested against
 `fixtures/activities_export.csv`, a real post-comp `activities` dump.
 
 **`POST .../reconcile`**: re-pull _that_ competition's public WCIF and

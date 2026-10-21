@@ -97,9 +97,6 @@ func sameInstant(a, b *time.Time) bool {
 
 var attemptCode = regexp.MustCompile(`-a\d+$`)
 
-// breakCodes are the logistics blocks that separate rounds venue-wide.
-var breakCodes = map[string]bool{"other-lunch": true, "other-dinner": true}
-
 func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cleanup, error) {
 	comp, err := s.GetCompetition(ctx, compID)
 	if err != nil {
@@ -116,15 +113,19 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 	}
 	dayOf := dayIndexer(rows, loc)
 	// Activities whose times someone already corrected by hand: their
-	// duration is a human decision now, not something to second-guess.
+	// duration is a human decision now, not something to second-guess. And
+	// ones marked resolved: looked at, kept as they are, never shown again.
 	logRows, err := s.OperatorLog(ctx, compID)
 	if err != nil {
 		return nil, err
 	}
-	adjusted := map[[2]string]bool{}
+	adjusted, resolved := map[int64]bool{}, map[int64]bool{}
 	for _, e := range logRows {
-		if e.Action == "adjust" {
-			adjusted[[2]string{e.RoomName, e.ActivityCode}] = true
+		switch e.Action {
+		case "adjust":
+			adjusted[e.ActivityID] = true
+		case "resolve":
+			resolved[e.ActivityID] = true
 		}
 	}
 	clock := func(t *time.Time) string { return t.In(loc).Format("15:04") }
@@ -226,7 +227,9 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 	})
 
 	var breaks []*cw
+	byID := map[int64]*cw{}
 	for _, w := range ws {
+		byID[w.a.ID] = w
 		if breakCodes[w.a.ActivityCode] {
 			breaks = append(breaks, w)
 		}
@@ -303,7 +306,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 	// 7. Fixed-length attempts (FMC, MBLD) can't be much shorter than planned.
 	review := map[*cw]bool{}
 	for _, w := range ws {
-		if w.ran() && attemptCode.MatchString(w.a.ActivityCode) && float64(w.dur()) < 0.75*float64(w.planned()) {
+		if w.ran() && !adjusted[w.a.ID] && attemptCode.MatchString(w.a.ActivityCode) && float64(w.dur()) < 0.75*float64(w.planned()) {
 			w.note("impossible", "%d min for a fixed-length attempt planned at %d min: check by hand", mins(w.dur()), mins(w.planned()))
 			review[w] = true
 		}
@@ -312,7 +315,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 	// 8. Far over plan with nothing above explaining it: maybe real, maybe a
 	// late click. Only a human knows, unless one already adjusted it.
 	for _, w := range ws {
-		if !w.ran() || len(w.issues) > 0 || adjusted[[2]string{w.a.RoomName, w.a.ActivityCode}] {
+		if !w.ran() || len(w.issues) > 0 || adjusted[w.a.ID] {
 			continue
 		}
 		over := w.dur() - w.planned()
@@ -323,61 +326,39 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		}
 	}
 
-	// 9. Breaks get real times: from the last round to end before them to the
-	// first round to start after them (any stage). Logistics between the
-	// break and that round (e.g. a side event after lunch) share the gap in
-	// proportion to their planned lengths.
-	for _, b := range breaks {
-		if b.origStart != nil || b.origEnd != nil {
+	// 9. Breaks get real times, from the gap between rounds around them
+	// (breakFills, on the corrected times above). A break is stored in one
+	// room: time it by that stage, or by the first stage that broke for it
+	// if its own room had no rounds around it.
+	snap := make([]store.Activity, len(ws))
+	for i, w := range ws {
+		snap[i] = w.a
+		snap[i].ActualStart, snap[i].ActualEnd = w.start, w.end
+	}
+	chosen := map[int64]breakFill{}
+	var order []int64
+	for _, f := range breakFills(snap, dayOf) {
+		prev, seen := chosen[f.Activity.ID]
+		if !seen {
+			order = append(order, f.Activity.ID)
+		}
+		if !seen || (f.RoomID == f.Activity.RoomID && prev.RoomID != f.Activity.RoomID) {
+			chosen[f.Activity.ID] = f
+		}
+	}
+	for _, id := range order {
+		f, w := chosen[id], byID[id]
+		if w.origStart != nil || w.origEnd != nil {
 			continue // already recorded by hand
 		}
-		day := dayOf(b.a.ScheduledStart)
-		var lo, hi, next *time.Time
-		for _, w := range ws {
-			if !w.ran() || dayOf(w.a.ScheduledStart) != day {
-				continue
-			}
-			if !w.a.ScheduledEnd.After(b.a.ScheduledStart) && (lo == nil || w.end.After(*lo)) {
-				lo = w.end
-			}
-			if !w.a.ScheduledStart.Before(b.a.ScheduledEnd) {
-				if hi == nil || w.start.Before(*hi) {
-					hi = w.start
-				}
-				if next == nil || w.a.ScheduledStart.Before(*next) {
-					next = tp(w.a.ScheduledStart)
-				}
-			}
-		}
-		if lo == nil || hi == nil || !hi.After(*lo) {
-			continue
-		}
-		var block []*cw
-		var total time.Duration
-		for _, w := range ws {
-			if !w.a.IsRound && w.a.RoomID == b.a.RoomID && w.origStart == nil &&
-				!w.a.ScheduledStart.Before(b.a.ScheduledStart) && w.a.ScheduledStart.Before(*next) {
-				block = append(block, w)
-				total += w.planned()
-			}
-		}
-		sort.Slice(block, func(i, j int) bool { return block[i].a.ScheduledStart.Before(block[j].a.ScheduledStart) })
-		t := *lo
-		for _, w := range block {
-			e := t.Add(time.Duration(float64(hi.Sub(*lo)) * float64(w.planned()) / float64(total)))
-			w.start, w.end = tp(t), tp(e)
-			what := "the gap between rounds"
-			if len(block) > 1 {
-				what += fmt.Sprintf(", shared with %d other block(s) by planned length", len(block)-1)
-			}
-			w.note("break", "never clicked; filled from %s: %d min (planned %d)", what, mins(e.Sub(t)), mins(w.planned()))
-			t = e
-		}
+		w.start, w.end = tp(f.Start), tp(f.End)
+		w.note("break", "never clicked; timed from the gap between rounds on %s: %s–%s, %d min (planned %d)",
+			f.RoomName, clock(w.start), clock(w.end), mins(f.End.Sub(f.Start)), mins(w.planned()))
 	}
 
 	out := []CleanupSuggestion{}
 	for _, w := range ws {
-		if len(w.issues) == 0 {
+		if len(w.issues) == 0 || resolved[w.a.ID] {
 			continue
 		}
 		sg := CleanupSuggestion{
@@ -410,6 +391,22 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		return a.Room < b.Room
 	})
 	return &Cleanup{CompetitionID: compID, Timezone: tz, Suggestions: out}, nil
+}
+
+// ResolveCleanup marks a flagged activity as looked at: its recorded times
+// stay as they are and the cleanup stops flagging it. Logged as "resolve"
+// (who and when), like an adjust.
+func ResolveCleanup(ctx context.Context, s store.Store, compID string, id int64) error {
+	return s.WithTx(ctx, func(tx store.Store) error {
+		a, err := tx.ActivityByID(ctx, compID, id)
+		if err != nil {
+			return err
+		}
+		if a == nil {
+			return fmt.Errorf("%w: %d", ErrActivityNotFound, id)
+		}
+		return tx.AddAnnouncement(ctx, compID, a.RoomID, id, "resolve", now())
+	})
 }
 
 func timeEq(a, b *time.Time) bool {

@@ -200,14 +200,19 @@ func (s *Server) handleRoomAction(w http.ResponseWriter, r *http.Request) {
 
 // actor is an slog attr identifying the caller ("anon" in dev/LAN mode).
 func (s *Server) actor(r *http.Request) slog.Attr {
+	return slog.String("actor", s.actorID(r))
+}
+
+// actorID: the signed-in user's WCA id (or numeric user id), "anon" in
+// dev/LAN mode.
+func (s *Server) actorID(r *http.Request) string {
 	if sess, ok := s.sess(r); ok && sess.User != nil {
-		id := sess.User.WCAID
-		if id == "" {
-			id = strconv.FormatInt(sess.User.ID, 10)
+		if sess.User.WCAID != "" {
+			return sess.User.WCAID
 		}
-		return slog.String("actor", id)
+		return strconv.FormatInt(sess.User.ID, 10)
 	}
-	return slog.String("actor", "anon")
+	return "anon"
 }
 
 // ---- GET /api/competitions (remote WCA search) ----
@@ -481,6 +486,62 @@ func (s *Server) handleCleanup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, c)
+}
+
+// ---- PUT /api/competitions/{compID}/activities/{id}/note ----
+
+// handleSetNote writes the free-text note on a schedule line ({note}; ""
+// deletes it), e.g. why it ran late. Shown in the report and its CSV.
+func (s *Server) handleSetNote(w http.ResponseWriter, r *http.Request) {
+	compID := chi.URLParam(r, "compID")
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		writeErr(w, 400, "bad activity id")
+		return
+	}
+	var body struct {
+		Note string `json:"note"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, 400, "bad body")
+		return
+	}
+	if err := engine.SetNote(r.Context(), s.store, compID, id, body.Note, s.actorID(r)); err != nil {
+		switch {
+		case errors.Is(err, engine.ErrActivityNotFound):
+			writeErr(w, 404, err.Error())
+		case errors.Is(err, engine.ErrNoteTooLong):
+			writeErr(w, 400, err.Error())
+		default:
+			writeErr(w, 500, err.Error())
+		}
+		return
+	}
+	slog.InfoContext(r.Context(), "note set", "competition", compID, "activity", id, s.actor(r))
+	writeOK(w, map[string]any{"activity_id": id})
+}
+
+// ---- POST /api/competitions/{compID}/activities/{id}/resolve ----
+
+// handleResolveCleanup marks a flagged activity as checked: it keeps its
+// recorded times and the cleanup stops listing it (engine.ResolveCleanup).
+func (s *Server) handleResolveCleanup(w http.ResponseWriter, r *http.Request) {
+	compID := chi.URLParam(r, "compID")
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		writeErr(w, 400, "bad activity id")
+		return
+	}
+	if err := engine.ResolveCleanup(r.Context(), s.store, compID, id); err != nil {
+		if errors.Is(err, engine.ErrActivityNotFound) {
+			writeErr(w, 404, err.Error())
+		} else {
+			writeErr(w, 500, err.Error())
+		}
+		return
+	}
+	slog.InfoContext(r.Context(), "cleanup resolved", "competition", compID, "activity", id, s.actor(r))
+	writeOK(w, map[string]int64{"activity_id": id})
 }
 
 // ---- PATCH /api/competitions/{compID}/rooms/{roomID}/day-mark ----

@@ -83,6 +83,15 @@ SELECT * FROM activities
 WHERE competition_id = $1 AND room_id = $2 AND NOT is_round AND in_schedule AND scheduled_start >= $3
 ORDER BY scheduled_start LIMIT 1;
 
+-- name: NextBreak :one
+-- The next venue-wide break (lunch/dinner) in ANY room at or after `after`:
+-- the WCIF schedules it in one room, but every stage stops for it. Codes
+-- must match engine.breakCodes.
+SELECT * FROM activities
+WHERE competition_id = $1 AND NOT is_round AND in_schedule
+  AND activity_code IN ('other-lunch', 'other-dinner') AND scheduled_start >= $2
+ORDER BY scheduled_start LIMIT 1;
+
 -- name: OverlappingOtherActivities :many
 -- Non-round logistics blocks running in PARALLEL with [$3, $4) -- a
 -- different event's prep alongside the current round, not a "next" gap.
@@ -122,7 +131,7 @@ ORDER BY r.name, activities.scheduled_start, activities.activity_code;
 -- name: OperatorLog :many
 -- The activity's current code/name, or the one logged with the action if
 -- Reconcile has since deleted it.
-SELECT r.name AS room,
+SELECT r.name AS room, an.activity_id,
   COALESCE(a.activity_code, an.activity_code, '')::text AS activity_code,
   COALESCE(a.name, an.activity_name, '')::text AS name,
   an.action, an.occurred_at
@@ -217,3 +226,17 @@ UPDATE day_marks SET occurred_at = $2 WHERE id = $1;
 
 -- name: DeleteDayMark :exec
 DELETE FROM day_marks WHERE id = $1;
+
+-- ---- activity notes (why a line ran late, ...) ----
+
+-- name: UpsertActivityNote :exec
+INSERT INTO activity_notes (competition_id, activity_id, note, updated_at, updated_by)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (competition_id, activity_id)
+DO UPDATE SET note = EXCLUDED.note, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by;
+
+-- name: DeleteActivityNote :exec
+DELETE FROM activity_notes WHERE competition_id = $1 AND activity_id = $2;
+
+-- name: ActivityNotes :many
+SELECT activity_id, note, updated_at, updated_by FROM activity_notes WHERE competition_id = $1;

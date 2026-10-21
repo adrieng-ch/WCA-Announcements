@@ -30,6 +30,7 @@ var (
 	ErrStaleView            = errors.New("this stage was changed on another device -- reload")
 	ErrActivityNotFound     = errors.New("no such activity")
 	ErrCannotAdjust         = errors.New("can only adjust the times of a running or finished activity")
+	ErrNoteTooLong          = errors.New("note is too long")
 	ErrDifferentCompetition = errors.New("that WCIF is for a different competition")
 	ErrCompetitionNotLoaded = errors.New("no competition loaded with this id -- use setup first")
 )

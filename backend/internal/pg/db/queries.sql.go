@@ -10,6 +10,42 @@ import (
 	"time"
 )
 
+const activityNotes = `-- name: ActivityNotes :many
+SELECT activity_id, note, updated_at, updated_by FROM activity_notes WHERE competition_id = $1
+`
+
+type ActivityNotesRow struct {
+	ActivityID int64
+	Note       string
+	UpdatedAt  time.Time
+	UpdatedBy  string
+}
+
+func (q *Queries) ActivityNotes(ctx context.Context, competitionID string) ([]ActivityNotesRow, error) {
+	rows, err := q.db.Query(ctx, activityNotes, competitionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ActivityNotesRow
+	for rows.Next() {
+		var i ActivityNotesRow
+		if err := rows.Scan(
+			&i.ActivityID,
+			&i.Note,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const addAnnouncement = `-- name: AddAnnouncement :exec
 INSERT INTO announcements (competition_id, room_id, activity_id, action, occurred_at, activity_code, activity_name)
 SELECT $1, $2, $3, $4, $5, a.activity_code, a.name
@@ -321,6 +357,20 @@ type DeleteActivityParams struct {
 
 func (q *Queries) DeleteActivity(ctx context.Context, arg DeleteActivityParams) error {
 	_, err := q.db.Exec(ctx, deleteActivity, arg.CompetitionID, arg.ID)
+	return err
+}
+
+const deleteActivityNote = `-- name: DeleteActivityNote :exec
+DELETE FROM activity_notes WHERE competition_id = $1 AND activity_id = $2
+`
+
+type DeleteActivityNoteParams struct {
+	CompetitionID string
+	ActivityID    int64
+}
+
+func (q *Queries) DeleteActivityNote(ctx context.Context, arg DeleteActivityNoteParams) error {
+	_, err := q.db.Exec(ctx, deleteActivityNote, arg.CompetitionID, arg.ActivityID)
 	return err
 }
 
@@ -760,6 +810,46 @@ func (q *Queries) MarkPending(ctx context.Context, arg MarkPendingParams) error 
 	return err
 }
 
+const nextBreak = `-- name: NextBreak :one
+SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id, timer_hidden FROM activities
+WHERE competition_id = $1 AND NOT is_round AND in_schedule
+  AND activity_code IN ('other-lunch', 'other-dinner') AND scheduled_start >= $2
+ORDER BY scheduled_start LIMIT 1
+`
+
+type NextBreakParams struct {
+	CompetitionID  string
+	ScheduledStart time.Time
+}
+
+// The next venue-wide break (lunch/dinner) in ANY room at or after `after`:
+// the WCIF schedules it in one room, but every stage stops for it. Codes
+// must match engine.breakCodes.
+func (q *Queries) NextBreak(ctx context.Context, arg NextBreakParams) (Activity, error) {
+	row := q.db.QueryRow(ctx, nextBreak, arg.CompetitionID, arg.ScheduledStart)
+	var i Activity
+	err := row.Scan(
+		&i.ID,
+		&i.RoomID,
+		&i.ActivityCode,
+		&i.Name,
+		&i.IsRound,
+		&i.RoundCode,
+		&i.GroupNumber,
+		&i.RoundName,
+		&i.ScheduledStart,
+		&i.ScheduledEnd,
+		&i.Status,
+		&i.ActualStart,
+		&i.ActualEnd,
+		&i.InSchedule,
+		&i.TimerStartedAt,
+		&i.CompetitionID,
+		&i.TimerHidden,
+	)
+	return i, err
+}
+
 const nextOtherActivity = `-- name: NextOtherActivity :one
 SELECT id, room_id, activity_code, name, is_round, round_code, group_number, round_name, scheduled_start, scheduled_end, status, actual_start, actual_end, in_schedule, timer_started_at, competition_id, timer_hidden FROM activities
 WHERE competition_id = $1 AND room_id = $2 AND NOT is_round AND in_schedule AND scheduled_start >= $3
@@ -885,7 +975,7 @@ func (q *Queries) NextUp(ctx context.Context, arg NextUpParams) ([]Activity, err
 }
 
 const operatorLog = `-- name: OperatorLog :many
-SELECT r.name AS room,
+SELECT r.name AS room, an.activity_id,
   COALESCE(a.activity_code, an.activity_code, '')::text AS activity_code,
   COALESCE(a.name, an.activity_name, '')::text AS name,
   an.action, an.occurred_at
@@ -898,6 +988,7 @@ ORDER BY an.occurred_at, an.id
 
 type OperatorLogRow struct {
 	Room         string
+	ActivityID   int64
 	ActivityCode string
 	Name         string
 	Action       string
@@ -917,6 +1008,7 @@ func (q *Queries) OperatorLog(ctx context.Context, competitionID string) ([]Oper
 		var i OperatorLogRow
 		if err := rows.Scan(
 			&i.Room,
+			&i.ActivityID,
 			&i.ActivityCode,
 			&i.Name,
 			&i.Action,
@@ -1220,6 +1312,34 @@ func (q *Queries) UpdateActivitySchedule(ctx context.Context, arg UpdateActivity
 		arg.RoundName,
 		arg.ScheduledStart,
 		arg.ScheduledEnd,
+	)
+	return err
+}
+
+const upsertActivityNote = `-- name: UpsertActivityNote :exec
+
+INSERT INTO activity_notes (competition_id, activity_id, note, updated_at, updated_by)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (competition_id, activity_id)
+DO UPDATE SET note = EXCLUDED.note, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by
+`
+
+type UpsertActivityNoteParams struct {
+	CompetitionID string
+	ActivityID    int64
+	Note          string
+	UpdatedAt     time.Time
+	UpdatedBy     string
+}
+
+// ---- activity notes (why a line ran late, ...) ----
+func (q *Queries) UpsertActivityNote(ctx context.Context, arg UpsertActivityNoteParams) error {
+	_, err := q.db.Exec(ctx, upsertActivityNote,
+		arg.CompetitionID,
+		arg.ActivityID,
+		arg.Note,
+		arg.UpdatedAt,
+		arg.UpdatedBy,
 	)
 	return err
 }

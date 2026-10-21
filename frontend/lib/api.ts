@@ -134,6 +134,46 @@ export async function adjustTimes(
   return body as Record<string, unknown>;
 }
 
+// Free-text note on a schedule line, e.g. why it ran late; "" removes it.
+export async function setNote(
+  compId: string,
+  activityId: number,
+  note: string,
+): Promise<void> {
+  const res = await fetch(
+    `/api/competitions/${compId}/activities/${activityId}/note`,
+    {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ note }),
+    },
+  );
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok)
+    throw new ApiError(
+      (body as { error?: string }).error ?? `HTTP ${res.status}`,
+      res.status,
+    );
+}
+
+// Mark a cleanup item as checked: keeps its recorded times, never flagged again.
+export async function resolveCleanup(
+  compId: string,
+  activityId: number,
+): Promise<void> {
+  const res = await fetch(
+    `/api/competitions/${compId}/activities/${activityId}/resolve`,
+    { method: "POST", credentials: "same-origin" },
+  );
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok)
+    throw new ApiError(
+      (body as { error?: string }).error ?? `HTTP ${res.status}`,
+      res.status,
+    );
+}
+
 export async function adjustDayMark(
   compId: string,
   roomId: number,

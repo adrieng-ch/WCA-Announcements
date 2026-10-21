@@ -3,10 +3,12 @@ package engine
 import (
 	"context"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -248,5 +250,76 @@ func TestAdjustTimesBreak(t *testing.T) {
 	}
 	if rep.Overall.Activities != 0 && rep.Overall.Ran > rep.Overall.Activities {
 		t.Fatalf("breaks must stay out of the round stats: %+v", rep.Overall)
+	}
+}
+
+// Lunch is stored on Stage 1 only; once the rounds around it are cleaned up,
+// the report shows it on every stage that broke for it, timed by that
+// stage's own rounds, and not on side rooms idle until mid-afternoon.
+func TestReportVenueWideBreaks(t *testing.T) {
+	ctx := context.Background()
+	s := loadExport(t)
+	const comp = "SwissNationals2026"
+	c, _ := CleanupSuggestions(ctx, s, comp)
+	for _, sg := range c.Suggestions {
+		if sg.Confidence != "" {
+			AdjustTimes(ctx, s, comp, sg.ActivityID, parseISO(sg.SuggestedStartUTC), parseISO(sg.SuggestedEndUTC))
+		}
+	}
+	rep, err := ScheduleReport(ctx, s, comp, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	copies := map[string]ReportActivity{} // "room/code/day"
+	for _, a := range rep.Activities {
+		if a.Derived {
+			copies[fmt.Sprintf("%s/%s/%d", a.Room, a.ActivityCode, a.DayNumber)] = a
+		}
+	}
+	day1 := copies["Stage 2/other-lunch/1"]
+	if !day1.Derived || day1.ActualStartUTC == nil || !sameISO(*day1.ActualStartUTC, "2026-10-16T10:23:21.514376Z") ||
+		!sameISO(*day1.ActualEndUTC, "2026-10-16T11:22:35.014847Z") {
+		t.Fatalf("day 1 lunch on Stage 2 should span its own gap, got %+v", day1)
+	}
+	if _, ok := copies["Stage 2/other-misc/2"]; !ok {
+		t.Errorf("the Cantons Cup after lunch should show on Stage 2 too")
+	}
+	for k := range copies {
+		if k[:7] == "Stage 3" || k[:7] == "Stage 4" || k[:7] == "Stage 1" {
+			t.Errorf("unexpected break copy %s", k)
+		}
+	}
+	if rep.Overall.Activities != 105 { // rounds in the export
+		t.Errorf("breaks must stay out of the round stats: %d activities", rep.Overall.Activities)
+	}
+	csv, _ := ReportCSV(ctx, s, comp, time.Time{})
+	if want := "is_round,derived,status"; !strings.Contains(csv, want) {
+		t.Errorf("CSV header should carry the derived column")
+	}
+}
+
+func TestResolveCleanup(t *testing.T) {
+	ctx := context.Background()
+	s := loadExport(t)
+	const comp = "SwissNationals2026"
+	if err := ResolveCleanup(ctx, s, comp, 999999); !errors.Is(err, ErrActivityNotFound) {
+		t.Fatalf("want ErrActivityNotFound, got %v", err)
+	}
+	if _, ok := suggestionsByID(t, s, comp)[6554]; !ok {
+		t.Fatalf("the final should be flagged before it's resolved")
+	}
+	if err := ResolveCleanup(ctx, s, comp, 6554); err != nil {
+		t.Fatal(err)
+	}
+	got := suggestionsByID(t, s, comp)
+	if _, ok := got[6554]; ok {
+		t.Fatalf("a resolved activity must not be flagged again")
+	}
+	if _, ok := got[6613]; !ok {
+		t.Fatalf("resolving one activity must not hide another")
+	}
+	rep, _ := ScheduleReport(ctx, s, comp, time.Time{})
+	if n := len(rep.OperatorLog); n == 0 || rep.OperatorLog[n-1].Action != "resolve" {
+		t.Fatalf("resolve should be in the operator log")
 	}
 }

@@ -341,8 +341,20 @@ func nextOtherOf(ctx context.Context, s store.Store, compID string, roomID int64
 		}
 	}
 	other, err := s.NextOtherActivity(ctx, compID, roomID, anchor)
-	if err != nil || other == nil {
+	if err != nil {
 		return nil, err
+	}
+	// Lunch is scheduled in one room but every stage stops for it: a stage
+	// without its own logistics block coming first announces it too.
+	brk, err := s.NextBreak(ctx, compID, anchor)
+	if err != nil {
+		return nil, err
+	}
+	if brk != nil && (other == nil || brk.ScheduledStart.Before(other.ScheduledStart)) {
+		other = brk
+	}
+	if other == nil {
+		return nil, nil
 	}
 	if len(nextRounds) > 0 && !other.ScheduledStart.Before(nextRounds[0].ScheduledStart) {
 		return nil, nil // a real round comes first -- not "next" in any useful sense

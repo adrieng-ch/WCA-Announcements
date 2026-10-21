@@ -16,15 +16,23 @@ import (
 // ---- report DTOs ----
 
 type ReportActivity struct {
-	ActivityID          int64   `json:"activity_id"`
-	Room                string  `json:"room"`
-	ActivityCode        string  `json:"activity_code"`
-	EventID             string  `json:"event_id,omitempty"` // "" for logistics blocks
-	Name                string  `json:"name"`
-	RoundCode           *string `json:"round_code"`
-	GroupNumber         *int32  `json:"group_number"`
-	RoundName           string  `json:"round_name"`
-	IsRound             bool    `json:"is_round"`
+	ActivityID   int64   `json:"activity_id"`
+	Room         string  `json:"room"`
+	ActivityCode string  `json:"activity_code"`
+	EventID      string  `json:"event_id,omitempty"` // "" for logistics blocks
+	Name         string  `json:"name"`
+	RoundCode    *string `json:"round_code"`
+	GroupNumber  *int32  `json:"group_number"`
+	RoundName    string  `json:"round_name"`
+	IsRound      bool    `json:"is_round"`
+	// Derived: a venue-wide break shown on a stage other than the one it's
+	// scheduled in, timed from that stage's own rounds (see breaks.go). Not
+	// stored, so not adjustable; correct the rounds around it instead.
+	Derived bool `json:"derived"`
+	// Note: the organizer's free-text explanation for this line (SetNote),
+	// "" when none. A derived break copy shows its stored row's note.
+	Note                string  `json:"note"`
+	NoteBy              string  `json:"note_by,omitempty"`
 	Status              string  `json:"status"`
 	Ran                 bool    `json:"ran"`
 	StillRunning        bool    `json:"still_running"`
@@ -204,9 +212,43 @@ func ScheduleReport(ctx context.Context, s store.Store, compID string, at time.T
 		return nil, err
 	}
 	dayOf := dayIndexer(rows, loc)
-	acts := make([]ReportActivity, 0, len(rows))
-	for i := range rows {
-		a := rows[i]
+	notes, err := s.ActivityNotes(ctx, compID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Every stage that broke for a venue-wide break gets its own row for it.
+	type reportRow struct {
+		store.Activity
+		derived bool
+	}
+	all := make([]reportRow, 0, len(rows))
+	for _, a := range rows {
+		all = append(all, reportRow{Activity: a})
+	}
+	for _, f := range breakFills(rows, dayOf) {
+		if f.RoomID == f.Activity.RoomID {
+			continue // the stored row itself
+		}
+		c := f.Activity
+		c.RoomID, c.RoomName, c.Status = f.RoomID, f.RoomName, "done"
+		c.ActualStart, c.ActualEnd = tp(f.Start), tp(f.End)
+		all = append(all, reportRow{Activity: c, derived: true})
+	}
+	sort.SliceStable(all, func(i, j int) bool { // AllActivities' order
+		a, b := all[i], all[j]
+		if a.RoomName != b.RoomName {
+			return a.RoomName < b.RoomName
+		}
+		if !a.ScheduledStart.Equal(b.ScheduledStart) {
+			return a.ScheduledStart.Before(b.ScheduledStart)
+		}
+		return a.ActivityCode < b.ActivityCode
+	})
+
+	acts := make([]ReportActivity, 0, len(all))
+	for _, row := range all {
+		a := row.Activity
 		ss, se, as, ae := a.ScheduledStart, a.ScheduledEnd, a.ActualStart, a.ActualEnd
 		stillRunning := a.Status == "current"
 		var effEnd *time.Time
@@ -239,7 +281,7 @@ func ScheduleReport(ctx context.Context, s store.Store, compID string, at time.T
 			ActivityID: a.ID, EventID: eventID,
 			Room: a.RoomName, ActivityCode: a.ActivityCode, Name: a.Name,
 			RoundCode: a.RoundCode, GroupNumber: a.GroupNumber, RoundName: roundNameOf(a),
-			IsRound: a.IsRound, Status: a.Status, Ran: as != nil, StillRunning: stillRunning,
+			IsRound: a.IsRound, Derived: row.derived, Note: notes[a.ID].Note, NoteBy: notes[a.ID].UpdatedBy, Status: a.Status, Ran: as != nil, StillRunning: stillRunning,
 			ScheduledStartUTC: iso(ss), ScheduledEndUTC: iso(se),
 			ActualStartUTC: isop(as), ActualEndUTC: isop(ae),
 			ScheduledStartLocal: *fmtLocal(&ss, loc), ScheduledEndLocal: *fmtLocal(&se, loc),
@@ -496,11 +538,12 @@ func s2s(v *string) string {
 }
 
 var reportCSVCols = []string{
-	"activity_id", "room", "day", "activity_code", "name", "round_code", "group_number", "is_round", "status",
+	"activity_id", "room", "day", "activity_code", "name", "round_code", "group_number", "is_round", "derived", "status",
 	"scheduled_start_local", "actual_start_local", "start_delta_min",
 	"scheduled_end_local", "actual_end_local", "end_delta_min",
 	"planned_duration_min", "actual_duration_min", "duration_delta_min",
 	"scheduled_start_utc", "actual_start_utc", "scheduled_end_utc", "actual_end_utc",
+	"note",
 }
 
 func ReportCSV(ctx context.Context, s store.Store, compID string, at time.Time) (string, error) {
@@ -517,11 +560,12 @@ func ReportCSV(ctx context.Context, s store.Store, compID string, at time.Time) 
 			grp = itoa(int(*a.GroupNumber))
 		}
 		_ = w.Write([]string{
-			strconv.FormatInt(a.ActivityID, 10), a.Room, itoa(a.DayNumber), a.ActivityCode, a.Name, s2s(a.RoundCode), grp, strconv.FormatBool(a.IsRound), a.Status,
+			strconv.FormatInt(a.ActivityID, 10), a.Room, itoa(a.DayNumber), a.ActivityCode, a.Name, s2s(a.RoundCode), grp, strconv.FormatBool(a.IsRound), strconv.FormatBool(a.Derived), a.Status,
 			a.ScheduledStartLocal, s2s(a.ActualStartLocal), f2s(a.StartDeltaMin),
 			a.ScheduledEndLocal, s2s(a.ActualEndLocal), f2s(a.EndDeltaMin),
 			f2s(a.PlannedDurationMin), f2s(a.ActualDurationMin), f2s(a.DurationDeltaMin),
 			a.ScheduledStartUTC, s2s(a.ActualStartUTC), a.ScheduledEndUTC, s2s(a.ActualEndUTC),
+			a.Note,
 		})
 	}
 	w.Flush()

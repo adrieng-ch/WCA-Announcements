@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"wcaannounce/internal/store"
 	"wcaannounce/internal/wcif"
@@ -71,6 +73,31 @@ func AdjustTimes(ctx context.Context, s store.Store, compID string, id int64, st
 		return nil
 	})
 	return res, err
+}
+
+// ---- notes ----
+
+// maxNoteLen bounds a schedule-line note: a sentence or two, not an essay.
+const maxNoteLen = 500
+
+// SetNote writes the free-text note on one schedule line (e.g. why it ran
+// late); an empty note deletes it. by is who wrote it, shown in the report.
+// Any activity, at any status: a note can explain why a round never ran.
+func SetNote(ctx context.Context, s store.Store, compID string, id int64, note, by string) error {
+	note = strings.TrimSpace(note)
+	if utf8.RuneCountInString(note) > maxNoteLen {
+		return fmt.Errorf("%w (max %d characters)", ErrNoteTooLong, maxNoteLen)
+	}
+	return s.WithTx(ctx, func(tx store.Store) error {
+		a, err := tx.ActivityByID(ctx, compID, id)
+		if err != nil {
+			return err
+		}
+		if a == nil {
+			return fmt.Errorf("%w: %d", ErrActivityNotFound, id)
+		}
+		return tx.SetActivityNote(ctx, compID, store.ActivityNote{ActivityID: id, Note: note, UpdatedAt: now(), UpdatedBy: by})
+	})
 }
 
 // ---- manual countdown (e.g. FMC's 60-minute writing time) ----

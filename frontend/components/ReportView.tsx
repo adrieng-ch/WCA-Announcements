@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { CleanupPanel } from "@/components/CleanupPanel";
-import { adjustTimes, getCompetitionSession, getReport } from "@/lib/api";
+import {
+  adjustTimes,
+  getCompetitionSession,
+  getReport,
+  setNote,
+} from "@/lib/api";
 import { deltaLabel, fromDatetimeLocal, toDatetimeLocal } from "@/lib/format";
 import type { CompetitionSession, Report, ReportActivity } from "@/lib/types";
 
@@ -277,6 +282,28 @@ function ActivityRows({
   const [end, setEnd] = useState("");
   const [busy, setBusy] = useState(false);
   const [rowErr, setRowErr] = useState("");
+  const [noting, setNoting] = useState<number | null>(null);
+  const [noteText, setNoteText] = useState("");
+
+  const openNote = (a: ReportActivity) => {
+    setNoting(a.activity_id);
+    setNoteText(a.note);
+    setRowErr("");
+  };
+
+  const saveNote = async (a: ReportActivity, text: string) => {
+    setBusy(true);
+    setRowErr("");
+    try {
+      await setNote(compId, a.activity_id, text);
+      setNoting(null);
+      await onSaved();
+    } catch (e) {
+      setRowErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const open = (a: ReportActivity) => {
     setEditing(a.activity_id);
@@ -304,6 +331,21 @@ function ActivityRows({
     }
   };
 
+  // opens the one editor for both times; shown next to start and end
+  const adjustButton = (a: ReportActivity) =>
+    canEdit &&
+    !a.derived &&
+    (a.ran || !a.is_round) &&
+    editing !== a.activity_id && (
+      <button
+        onClick={() => open(a)}
+        className="ml-1.5 text-blue-600 print:hidden dark:text-blue-400"
+        title="correct the recorded times"
+      >
+        {a.ran ? "adjust" : "set"}
+      </button>
+    );
+
   const inputCls =
     "rounded border border-neutral-300 bg-white px-1 py-0.5 dark:border-neutral-600 dark:bg-neutral-800";
 
@@ -311,13 +353,33 @@ function ActivityRows({
     <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
       {activities.map((a) => (
         <Fragment key={a.activity_id}>
-          <tr className={a.ran ? "" : "text-neutral-400"}>
+          {/* a shown note reads as part of its line: no divider between them */}
+          <tr
+            className={`${a.ran ? "" : "text-neutral-400"} ${a.note && noting !== a.activity_id ? "border-b-0" : ""}`}
+          >
             <Td>
               {a.group_number != null ? a.round_name : a.name}
               {a.group_number != null && (
                 <span className="ml-1 text-neutral-500">G{a.group_number}</span>
               )}
               {!a.ran && a.is_round && " (not run)"}
+              {a.derived && (
+                <span
+                  className="ml-1 text-neutral-500"
+                  title="scheduled on another stage; timed from this stage's own rounds around it"
+                >
+                  (venue-wide)
+                </span>
+              )}
+              {canEdit && !a.derived && noting !== a.activity_id && (
+                <button
+                  onClick={() => openNote(a)}
+                  className="ml-1.5 text-blue-600 print:hidden dark:text-blue-400"
+                  title="explain this line, e.g. why it ran late"
+                >
+                  {a.note ? "edit note" : "+ note"}
+                </button>
+              )}
             </Td>
             <Td>{`Day ${a.day_number} · ${a.scheduled_start_hm}`}</Td>
             <Td>
@@ -326,17 +388,7 @@ function ActivityRows({
               ) : (
                 <span className="text-neutral-500">·</span>
               )}
-              {canEdit &&
-                (a.ran || !a.is_round) &&
-                editing !== a.activity_id && (
-                  <button
-                    onClick={() => open(a)}
-                    className="ml-1.5 text-blue-600 print:hidden dark:text-blue-400"
-                    title="correct the recorded times"
-                  >
-                    {a.ran ? "adjust" : "set"}
-                  </button>
-                )}
+              {adjustButton(a)}
             </Td>
             <Td right>
               <Delta v={a.start_delta_min} />
@@ -357,11 +409,77 @@ function ActivityRows({
               ) : (
                 <span className="text-neutral-500">·</span>
               )}
+              {hasEnd(a) && adjustButton(a)}
             </Td>
             <Td right>
               <Delta v={a.end_delta_min} />
             </Td>
           </tr>
+          {a.note && noting !== a.activity_id && (
+            <tr>
+              <td
+                colSpan={10}
+                className="px-3 pb-2 pt-0 text-[12.5px] italic text-neutral-600 dark:text-neutral-400"
+              >
+                ↳ {a.note}
+                {a.note_by && (
+                  <span className="ml-1.5 not-italic text-neutral-400">
+                    · {a.note_by}
+                  </span>
+                )}
+              </td>
+            </tr>
+          )}
+          {noting === a.activity_id && (
+            <tr className="print:hidden">
+              <td
+                colSpan={10}
+                className="bg-neutral-50 px-3 py-2 dark:bg-neutral-800/50"
+              >
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void saveNote(a, noteText);
+                  }}
+                  className="flex flex-wrap items-center gap-2 text-[12.5px]"
+                >
+                  <input
+                    autoFocus
+                    value={noteText}
+                    onChange={(e) => setNoteText(e.target.value)}
+                    maxLength={500}
+                    placeholder="e.g. scrambler shortage, ran 15 min late"
+                    className={`${inputCls} min-w-0 flex-1 basis-64`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="font-semibold text-blue-600 disabled:opacity-50 dark:text-blue-400"
+                  >
+                    {busy ? "saving…" : "save"}
+                  </button>
+                  {a.note && (
+                    <button
+                      type="button"
+                      onClick={() => void saveNote(a, "")}
+                      disabled={busy}
+                      className="text-red-600 disabled:opacity-50"
+                    >
+                      remove
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setNoting(null)}
+                    className="text-neutral-500"
+                  >
+                    cancel
+                  </button>
+                  {rowErr && <span className="text-red-600">{rowErr}</span>}
+                </form>
+              </td>
+            </tr>
+          )}
           {editing === a.activity_id && (
             <tr className="print:hidden">
               <td

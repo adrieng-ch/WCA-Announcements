@@ -87,10 +87,20 @@ type Assignment struct {
 
 type LogEntry struct {
 	RoomName     string
+	ActivityID   int64
 	ActivityCode string
 	ActivityName string
-	Action       string // advance | finish | revert
+	Action       string // advance | finish | revert | adjust | timer_* | resolve
 	OccurredAt   time.Time
+}
+
+// ActivityNote is an organizer's free-text note on one schedule line, e.g.
+// why it ran late. UpdatedBy is the WCA id (or user id) of who last wrote it.
+type ActivityNote struct {
+	ActivityID int64
+	Note       string
+	UpdatedAt  time.Time
+	UpdatedBy  string
 }
 
 // LastAction is the most recent operator action in a room.
@@ -142,6 +152,9 @@ type Store interface {
 	// checkin, ...) at or after `after` -- display-only, never a pointer
 	// candidate. Nil if none.
 	NextOtherActivity(ctx context.Context, competitionID string, roomID int64, after time.Time) (*Activity, error)
+	// NextBreak is the next venue-wide break (lunch, dinner) at or after
+	// `after` in ANY room: scheduled in one room, every stage stops for it.
+	NextBreak(ctx context.Context, competitionID string, after time.Time) (*Activity, error)
 	// OverlappingOtherActivities are non-round logistics blocks running in
 	// PARALLEL with [start, end) -- a different event's prep happening
 	// alongside the current round, not a "next" gap.
@@ -156,6 +169,7 @@ type Store interface {
 	AssignmentsForActivity(ctx context.Context, competitionID string, activityID int64) ([]Assignment, error)
 	DayMarksForRoom(ctx context.Context, competitionID string, roomID int64) ([]DayMark, error) // ordered by occurred_at
 	AllDayMarks(ctx context.Context, competitionID string) ([]DayMark, error)                   // every room, for the report
+	ActivityNotes(ctx context.Context, competitionID string) (map[int64]ActivityNote, error)
 
 	// ---- writes ----
 	SetRoomPointer(ctx context.Context, competitionID string, roomID int64, activityID *int64) error
@@ -172,6 +186,8 @@ type Store interface {
 	// competitionID is needed here.
 	SetDayMarkTime(ctx context.Context, id int64, at time.Time) error
 	DeleteDayMark(ctx context.Context, id int64) error
+	// SetActivityNote writes (or, with an empty note, deletes) a line's note.
+	SetActivityNote(ctx context.Context, competitionID string, n ActivityNote) error
 
 	// ---- reconcile (mid-competition schedule edits) ----
 	UpdateActivitySchedule(ctx context.Context, competitionID string, a Activity) error // schedule fields only; keeps status/actuals; in_schedule -> true

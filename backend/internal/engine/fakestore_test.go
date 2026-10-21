@@ -23,6 +23,7 @@ type fakeStore struct {
 	asgs         []asg
 	annFull      []ann
 	dayMarks     []markEntry
+	notes        map[key]store.ActivityNote
 }
 
 type key struct {
@@ -54,6 +55,7 @@ func newFakeStore() *fakeStore {
 		rooms:        map[key]*store.Room{}, acts: map[key]*store.Activity{},
 		inSched: map[key]bool{},
 		syncG:   map[key]store.SyncGroup{}, syncGRoom: map[key][]int64{},
+		notes: map[key]store.ActivityNote{},
 	}
 }
 
@@ -124,6 +126,7 @@ func (f *fakeStore) ResetCompetition(ctx context.Context, compID string) error {
 		if k.comp == compID {
 			delete(f.acts, k)
 			delete(f.inSched, k)
+			delete(f.notes, k)
 		}
 	}
 	for k := range f.syncG {
@@ -298,6 +301,21 @@ func (f *fakeStore) NextOtherActivity(ctx context.Context, compID string, roomID
 	return nil, nil
 }
 
+func (f *fakeStore) NextBreak(ctx context.Context, compID string, after time.Time) (*store.Activity, error) {
+	var best *store.Activity
+	for k, a := range f.acts {
+		if k.comp == compID && !a.IsRound && breakCodes[a.ActivityCode] && f.inScheduleOf(compID, a.ID) &&
+			!a.ScheduledStart.Before(after) && (best == nil || a.ScheduledStart.Before(best.ScheduledStart)) {
+			best = a
+		}
+	}
+	if best == nil {
+		return nil, nil
+	}
+	aa := *best
+	return &aa, nil
+}
+
 func (f *fakeStore) OverlappingOtherActivities(ctx context.Context, compID string, roomID int64, start, end time.Time) ([]store.Activity, error) {
 	var out []store.Activity
 	for _, a := range f.roomActs(compID, roomID) {
@@ -393,7 +411,7 @@ func (f *fakeStore) OperatorLog(ctx context.Context, compID string) ([]store.Log
 			code, name = a.ActivityCode, a.Name
 		}
 		out = append(out, store.LogEntry{
-			RoomName: f.rooms[key{compID, e.roomID}].Name, ActivityCode: code,
+			RoomName: f.rooms[key{compID, e.roomID}].Name, ActivityID: e.activityID, ActivityCode: code,
 			ActivityName: name, Action: e.action, OccurredAt: e.at,
 		})
 	}
@@ -495,6 +513,26 @@ func (f *fakeStore) SetInSchedule(ctx context.Context, compID string, id int64, 
 func (f *fakeStore) DeleteActivity(ctx context.Context, compID string, id int64) error {
 	delete(f.acts, key{compID, id})
 	delete(f.inSched, key{compID, id})
+	delete(f.notes, key{compID, id}) // cascades, like the FK
+	return nil
+}
+
+func (f *fakeStore) ActivityNotes(ctx context.Context, compID string) (map[int64]store.ActivityNote, error) {
+	out := map[int64]store.ActivityNote{}
+	for k, n := range f.notes {
+		if k.comp == compID {
+			out[k.id] = n
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) SetActivityNote(ctx context.Context, compID string, n store.ActivityNote) error {
+	if n.Note == "" {
+		delete(f.notes, key{compID, n.ActivityID})
+	} else {
+		f.notes[key{compID, n.ActivityID}] = n
+	}
 	return nil
 }
 

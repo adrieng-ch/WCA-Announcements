@@ -28,6 +28,14 @@ type Activity struct {
 	TimerHidden    bool
 }
 
+type ActivityNote struct {
+	CompetitionID string
+	ActivityID    int64
+	Note          string
+	UpdatedAt     time.Time
+	UpdatedBy     string
+}
+
 type Announcement struct {
 	ID            int64
 	RoomID        int64

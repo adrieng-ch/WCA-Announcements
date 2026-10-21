@@ -278,6 +278,16 @@ func (s *Store) NextOtherActivity(ctx context.Context, compID string, roomID int
 	return &v, nil
 }
 
+func (s *Store) NextBreak(ctx context.Context, compID string, after time.Time) (*store.Activity, error) {
+	a, err := s.q.NextBreak(ctx, db.NextBreakParams{CompetitionID: compID, ScheduledStart: after})
+	p, err := nilIfNoRows(a, err)
+	if p == nil || err != nil {
+		return nil, err
+	}
+	v := toActivity(*p, "")
+	return &v, nil
+}
+
 func (s *Store) OverlappingOtherActivities(ctx context.Context, compID string, roomID int64, start, end time.Time) ([]store.Activity, error) {
 	rows, err := s.q.OverlappingOtherActivities(ctx, db.OverlappingOtherActivitiesParams{
 		CompetitionID: compID, RoomID: roomID, ScheduledStart: start, ScheduledEnd: end,
@@ -348,14 +358,35 @@ func (s *Store) OperatorLog(ctx context.Context, compID string) ([]store.LogEntr
 	out := make([]store.LogEntry, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, store.LogEntry{
-			RoomName: r.Room, ActivityCode: r.ActivityCode, ActivityName: r.Name,
+			RoomName: r.Room, ActivityID: r.ActivityID, ActivityCode: r.ActivityCode, ActivityName: r.Name,
 			Action: r.Action, OccurredAt: r.OccurredAt,
 		})
 	}
 	return out, nil
 }
 
+func (s *Store) ActivityNotes(ctx context.Context, compID string) (map[int64]store.ActivityNote, error) {
+	rows, err := s.q.ActivityNotes(ctx, compID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]store.ActivityNote, len(rows))
+	for _, r := range rows {
+		out[r.ActivityID] = store.ActivityNote{ActivityID: r.ActivityID, Note: r.Note, UpdatedAt: r.UpdatedAt, UpdatedBy: r.UpdatedBy}
+	}
+	return out, nil
+}
+
 // ---- writes ----
+
+func (s *Store) SetActivityNote(ctx context.Context, compID string, n store.ActivityNote) error {
+	if n.Note == "" {
+		return s.q.DeleteActivityNote(ctx, db.DeleteActivityNoteParams{CompetitionID: compID, ActivityID: n.ActivityID})
+	}
+	return s.q.UpsertActivityNote(ctx, db.UpsertActivityNoteParams{
+		CompetitionID: compID, ActivityID: n.ActivityID, Note: n.Note, UpdatedAt: n.UpdatedAt, UpdatedBy: n.UpdatedBy,
+	})
+}
 
 func (s *Store) SetRoomPointer(ctx context.Context, compID string, roomID int64, activityID *int64) error {
 	return s.q.SetRoomPointer(ctx, db.SetRoomPointerParams{CompetitionID: compID, ID: roomID, CurrentActivityID: activityID})

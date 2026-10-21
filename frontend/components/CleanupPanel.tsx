@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { adjustTimes, getCleanup } from "@/lib/api";
+import { adjustTimes, getCleanup, resolveCleanup } from "@/lib/api";
 import type { CleanupSuggestion } from "@/lib/types";
 
 // Post-competition review: recorded times that can't be what really happened
@@ -36,7 +36,6 @@ export function CleanupPanel({
   onApplied: () => Promise<void> | void;
 }) {
   const [items, setItems] = useState<CleanupSuggestion[] | null>(null);
-  const [ignored, setIgnored] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState<number | "all" | null>(null);
   const [err, setErr] = useState("");
 
@@ -52,18 +51,22 @@ export function CleanupPanel({
     void load();
   }, [load, rev]);
 
-  const apply = async (list: CleanupSuggestion[], key: number | "all") => {
+  const apply = async (list: CleanupSuggestion[]) => {
+    for (const s of list) {
+      await adjustTimes(
+        compId,
+        s.activity_id,
+        s.suggested_start_utc,
+        s.suggested_end_utc,
+      );
+    }
+  };
+
+  const run = async (key: number | "all", fn: () => Promise<void>) => {
     setBusy(key);
     setErr("");
     try {
-      for (const s of list) {
-        await adjustTimes(
-          compId,
-          s.activity_id,
-          s.suggested_start_utc,
-          s.suggested_end_utc,
-        );
-      }
+      await fn();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -78,8 +81,8 @@ export function CleanupPanel({
         Cleanup unavailable: {err}
       </div>
     );
-  const visible = (items ?? []).filter((s) => !ignored.has(s.activity_id));
-  // nothing left to look at (none found, or all ignored): no panel at all
+  const visible = items ?? [];
+  // nothing left to look at (none found, or all applied/resolved): no panel
   if (visible.length === 0) return null;
 
   const safe = visible.filter((s) => s.confidence === "high");
@@ -102,12 +105,13 @@ export function CleanupPanel({
           <span>
             Times the clicks can&apos;t explain. <b>fix</b>: an obvious operator
             mistake; <b>guess</b>: plausible, double-check it. Applying is
-            logged as an adjust and can be changed again below.
+            logged as an adjust and can be changed again below; <b>resolved</b>
+            keeps the recorded times and stops flagging it.
           </span>
           <span className="flex-1" />
           {safe.length > 0 && (
             <button
-              onClick={() => void apply(safe, "all")}
+              onClick={() => void run("all", () => apply(safe))}
               disabled={busy !== null}
               className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm font-semibold text-blue-600 disabled:opacity-50 dark:border-neutral-700 dark:text-blue-400"
             >
@@ -170,7 +174,9 @@ export function CleanupPanel({
                   <td className="whitespace-nowrap px-2 py-2 text-right">
                     {hasFix(s) && (
                       <button
-                        onClick={() => void apply([s], s.activity_id)}
+                        onClick={() =>
+                          void run(s.activity_id, () => apply([s]))
+                        }
                         disabled={busy !== null}
                         className="font-semibold text-blue-600 disabled:opacity-50 dark:text-blue-400"
                       >
@@ -179,11 +185,15 @@ export function CleanupPanel({
                     )}
                     <button
                       onClick={() =>
-                        setIgnored((m) => new Set(m).add(s.activity_id))
+                        void run(s.activity_id, () =>
+                          resolveCleanup(compId, s.activity_id),
+                        )
                       }
-                      className="ml-2 text-neutral-500"
+                      disabled={busy !== null}
+                      className="ml-2 text-neutral-500 disabled:opacity-50"
+                      title="keep the recorded times as they are; this won't be flagged again (logged)"
                     >
-                      ignore
+                      resolved
                     </button>
                   </td>
                 </tr>
