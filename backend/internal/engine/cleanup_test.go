@@ -164,13 +164,30 @@ func TestCleanupSwissNationals(t *testing.T) {
 		// day 2: Multi-Blind, started at 12:40 on one stage, 1 s on the other
 		6535: {"early_advance", ConfidenceLow, "2026-10-17T14:30:00Z", ""},
 		6528: {"clicked_through", ConfidenceLow, "2026-10-17T14:30:00Z", ""},
-		// day 3: 2x2 R2 G2 advanced to before lunch
-		6562: {"early_advance", ConfidenceHigh, "2026-10-18T11:14:32.275068Z", ""},
+		// day 3: 2x2 R2 G2 advanced to before lunch; its round is then
+		// smoothed too (below), so the fix is part of that guess
+		6562: {"early_advance", ConfidenceLow, "2026-10-18T11:14:32.275068Z", ""},
 		6567: {"clicked_through", ConfidenceLow, "", ""},
 		// day 3: the final ran 113 min, past the awards: only a human knows
 		6554: {"overlong", "", "", ""},
-		6613: {"overlong", "", "", ""},
-	}, []int64{6625, 6626, 6587, 6636, 6544, 6555, 6574})
+		// last group ran 20-30 min over while the others didn't, on both
+		// stages clicked together by one operator: smoothed over the round,
+		// both stages in one batch, outer span kept
+		6613: {"round_overrun", ConfidenceLow, "", "2026-10-17T10:10:52.719724Z"},
+		6544: {"round_overrun", ConfidenceLow, "2026-10-17T14:37:19.508353Z", ""},
+		6548: {"round_overrun", ConfidenceLow, "", "2026-10-17T16:10:38.990982Z"},
+		6563: {"round_overrun", ConfidenceLow, "", "2026-10-18T12:13:36.413183Z"},
+	}, []int64{6625, 6626, 6587, 6636, 6555, 6574})
+
+	// a round's groups share one batch across mirrored stages
+	if got[6548].Batch == "" || got[6548].Batch != got[6549].Batch || got[6548].Batch != got[6544].Batch {
+		t.Errorf("333-r2 groups on both stages should share a batch: %q %q %q", got[6548].Batch, got[6549].Batch, got[6544].Batch)
+	}
+	// group boundaries line up across the two stages after smoothing (to
+	// within the seconds between the operator's two clicks)
+	if d := parseISO(got[6544].SuggestedEndUTC).Sub(*parseISO(got[6545].SuggestedEndUTC)); d > 10*time.Second || d < -10*time.Second {
+		t.Errorf("mirrored stages should get matching boundaries, %v apart", d)
+	}
 
 	// lunch on day 2 shares the gap with the Cantons Cup that follows it
 	lunch, cup := got[6], got[36]
@@ -352,4 +369,60 @@ func TestResolveCleanup(t *testing.T) {
 	if len(c.Resolved) != 1 {
 		t.Fatalf("only the final should still be resolved, got %d", len(c.Resolved))
 	}
+}
+
+// Two stages split 333-r1 (Red G1/G3/G5, Blue G2/G4/G6, 20 min each from
+// 10:00), each clicked by its own operator. redLast/blueLast: how long each
+// stage's last group took; the others take their 20 min (Blue's starts a
+// few minutes off Red's, as independent clicks would be).
+func splitRound(t *testing.T, redLast, blueLast time.Duration) *fakeStore {
+	t.Helper()
+	ctx := context.Background()
+	s := newFakeStore()
+	s.UpsertCompetition(ctx, store.Competition{ID: testCompID, Timezone: "UTC"})
+	base := *ptime(t, "2026-01-10T10:00:00Z")
+	code := "333-r1"
+	for room, name := range map[int64]string{1: "Red", 2: "Blue"} {
+		s.InsertRoom(ctx, testCompID, store.Room{ID: room, Name: name})
+		at := base.Add(time.Duration(room-1) * 3 * time.Minute) // Blue clicks 3 min later
+		for i := 0; i < 3; i++ {
+			g := int32(2*i + int(room))
+			d := 20 * time.Minute
+			if i == 2 {
+				d = map[int64]time.Duration{1: redLast, 2: blueLast}[room]
+			}
+			st, en := at, at.Add(d)
+			s.InsertActivity(ctx, testCompID, store.Activity{
+				ID: int64(100 + g), RoomID: room, ActivityCode: fmt.Sprintf("333-r1-g%d", g), Name: fmt.Sprintf("G%d", g),
+				IsRound: true, RoundCode: &code, GroupNumber: &g,
+				ScheduledStart: base.Add(time.Duration(i) * 20 * time.Minute), ScheduledEnd: base.Add(time.Duration(i+1) * 20 * time.Minute),
+				Status: "done", ActualStart: &st, ActualEnd: &en,
+			})
+			at = en
+		}
+	}
+	return s
+}
+
+func TestCleanupRoundOverrunIndependentStages(t *testing.T) {
+	// Red's last group +20 while Blue (clicked on its own) is clean: Red's
+	// boundaries move onto Blue's group starts; Blue isn't touched.
+	got := suggestionsByID(t, splitRound(t, 40*time.Minute, 20*time.Minute), testCompID)
+	checkSuggestions(t, got, map[int64]wantSg{
+		101: {"round_overrun", ConfidenceLow, "2026-01-10T10:00:00Z", "2026-01-10T10:23:00Z"},
+		103: {"round_overrun", ConfidenceLow, "2026-01-10T10:23:00Z", "2026-01-10T10:43:00Z"},
+		105: {"round_overrun", ConfidenceLow, "2026-01-10T10:43:00Z", "2026-01-10T11:20:00Z"},
+	}, []int64{102, 104, 106})
+	if !strings.Contains(got[105].Issues[0].Message, "onto Blue's group starts") {
+		t.Errorf("should say it used Blue's starts: %s", got[105].Issues[0].Message)
+	}
+
+	// both stages' last groups ran long, independently: a real delay
+	got = suggestionsByID(t, splitRound(t, 40*time.Minute, 40*time.Minute), testCompID)
+	checkSuggestions(t, got, nil, []int64{101, 102, 103, 104, 105, 106})
+
+	// a note on the last group explains it: left alone
+	s := splitRound(t, 40*time.Minute, 20*time.Minute)
+	SetNote(context.Background(), s, testCompID, 105, "judge shortage", "x")
+	checkSuggestions(t, suggestionsByID(t, s, testCompID), nil, []int64{101, 103, 105})
 }

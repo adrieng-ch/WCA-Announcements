@@ -162,6 +162,8 @@ export interface ReportActivity {
   actual_start_local: string | null;
   scheduled_end_local: string;
   actual_end_local: string | null;
+  scheduled_start_utc: string;
+  scheduled_end_utc: string;
   actual_start_utc: string | null;
   actual_end_utc: string | null;
   day_number: number;
@@ -233,6 +235,9 @@ export interface CleanupSuggestion {
   issues: { kind: string; message: string }[];
   /** "" = review only: no suggested times, needs a human */
   confidence: "high" | "low" | "";
+  /** shared by suggestions that only make sense together (a whole round
+   * re-timed at once): apply / resolve / reopen them as one */
+  batch?: string;
   /** when it was marked resolved: only on Cleanup.resolved entries */
   resolved_at?: string;
   resolved_at_hm?: string;

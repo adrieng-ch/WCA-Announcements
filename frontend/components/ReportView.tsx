@@ -47,6 +47,7 @@ export function ReportView({ compId }: { compId: string }) {
   const [session, setSession] = useState<CompetitionSession | null>(null);
   // bumped on every reload so the cleanup panel re-checks after a manual adjust
   const [rev, setRev] = useState(0);
+  const [view, setView] = useState<View>("rounds");
 
   const load = useCallback(async () => {
     try {
@@ -106,6 +107,27 @@ export function ReportView({ compId }: { compId: string }) {
           · times in {rep.timezone || "venue tz"}
         </span>
         <span className="flex-1" />
+        <span
+          role="group"
+          aria-label="detail level"
+          className="inline-flex overflow-hidden rounded-lg border border-neutral-300 text-sm print:hidden dark:border-neutral-700"
+        >
+          {(["rounds", "groups"] as const).map((v) => (
+            <button
+              key={v}
+              onClick={() => setView(v)}
+              aria-pressed={view === v}
+              className={`px-2.5 py-1.5 ${view === v ? "bg-blue-600 text-white" : "text-blue-600 dark:text-blue-400"}`}
+              title={
+                v === "rounds"
+                  ? "one line per round on each stage; expand one to see its groups"
+                  : "every group on its own line"
+              }
+            >
+              {v === "rounds" ? "Rounds" : "Groups"}
+            </button>
+          ))}
+        </span>
         <button
           onClick={() => window.print()}
           className="print:hidden rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
@@ -223,6 +245,7 @@ export function ReportView({ compId }: { compId: string }) {
                     activities={byRoom.get(rm.room) ?? []}
                     canEdit={canEdit}
                     onSaved={load}
+                    view={view}
                   />
                 </table>
               </div>
@@ -271,12 +294,16 @@ function ActivityRows({
   activities,
   canEdit,
   onSaved,
+  view,
 }: {
   compId: string;
   activities: ReportActivity[];
   canEdit: boolean;
   onSaved: () => Promise<void> | void;
+  view: View;
 }) {
+  // rounds unfolded in the "rounds" view, by linesOf key
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<number | null>(null);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -349,188 +376,350 @@ function ActivityRows({
   const inputCls =
     "rounded border border-neutral-300 bg-white px-1 py-0.5 dark:border-neutral-600 dark:bg-neutral-800";
 
-  return (
-    <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
-      {activities.map((a) => (
-        <Fragment key={a.activity_id}>
-          {/* a shown note reads as part of its line: no divider between them */}
-          <tr
-            className={`${a.ran ? "" : "text-neutral-400"} ${a.note && noting !== a.activity_id ? "border-b-0" : ""}`}
+  const renderActivity = (a: ReportActivity) => (
+    <Fragment key={a.activity_id}>
+      {/* a shown note reads as part of its line: no divider between them */}
+      <tr
+        className={`${a.ran ? "" : "text-neutral-400"} ${a.note && noting !== a.activity_id ? "border-b-0" : ""}`}
+      >
+        <Td>
+          {a.group_number != null ? a.round_name : a.name}
+          {a.group_number != null && (
+            <span className="ml-1 text-neutral-500">G{a.group_number}</span>
+          )}
+          {!a.ran && a.is_round && " (not run)"}
+          {a.derived && (
+            <span
+              className="ml-1 text-neutral-500"
+              title="scheduled on another stage; timed from this stage's own rounds around it"
+            >
+              (venue-wide)
+            </span>
+          )}
+          {canEdit && !a.derived && noting !== a.activity_id && (
+            <button
+              onClick={() => openNote(a)}
+              className="ml-1.5 text-blue-600 print:hidden dark:text-blue-400"
+              title="explain this line, e.g. why it ran late"
+            >
+              {a.note ? "edit note" : "+ note"}
+            </button>
+          )}
+        </Td>
+        <Td>{`Day ${a.day_number} · ${a.scheduled_start_hm}`}</Td>
+        <Td>
+          {a.actual_start_hm ? (
+            dayTime(a.actual_start_day, a.actual_start_hm, a.day_number)
+          ) : (
+            <span className="text-neutral-500">·</span>
+          )}
+          {adjustButton(a)}
+        </Td>
+        <Td right>
+          <Delta v={a.start_delta_min} />
+        </Td>
+        <Td right cls="print:hidden">
+          {num(a.planned_duration_min, "m")}
+        </Td>
+        <Td right cls="print:hidden">
+          {num(a.actual_duration_min, "m")}
+        </Td>
+        <Td right>
+          <Delta v={a.duration_delta_min} />
+        </Td>
+        <Td>{`Day ${a.day_number} · ${a.scheduled_end_hm}`}</Td>
+        <Td>
+          {a.actual_end_hm ? (
+            dayTime(a.actual_end_day, a.actual_end_hm, a.day_number)
+          ) : (
+            <span className="text-neutral-500">·</span>
+          )}
+          {hasEnd(a) && adjustButton(a)}
+        </Td>
+        <Td right>
+          <Delta v={a.end_delta_min} />
+        </Td>
+      </tr>
+      {a.note && noting !== a.activity_id && (
+        <tr>
+          <td
+            colSpan={10}
+            className="px-3 pb-2 pt-0 text-[12.5px] italic text-neutral-600 dark:text-neutral-400"
           >
-            <Td>
-              {a.group_number != null ? a.round_name : a.name}
-              {a.group_number != null && (
-                <span className="ml-1 text-neutral-500">G{a.group_number}</span>
-              )}
-              {!a.ran && a.is_round && " (not run)"}
-              {a.derived && (
-                <span
-                  className="ml-1 text-neutral-500"
-                  title="scheduled on another stage; timed from this stage's own rounds around it"
-                >
-                  (venue-wide)
-                </span>
-              )}
-              {canEdit && !a.derived && noting !== a.activity_id && (
+            ↳ {a.note}
+            {a.note_by && (
+              <span className="ml-1.5 not-italic text-neutral-400">
+                · {a.note_by}
+              </span>
+            )}
+          </td>
+        </tr>
+      )}
+      {noting === a.activity_id && (
+        <tr className="print:hidden">
+          <td
+            colSpan={10}
+            className="bg-neutral-50 px-3 py-2 dark:bg-neutral-800/50"
+          >
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveNote(a, noteText);
+              }}
+              className="flex flex-wrap items-center gap-2 text-[12.5px]"
+            >
+              <input
+                autoFocus
+                value={noteText}
+                onChange={(e) => setNoteText(e.target.value)}
+                maxLength={500}
+                placeholder="e.g. scrambler shortage, ran 15 min late"
+                className={`${inputCls} min-w-0 flex-1 basis-64`}
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="font-semibold text-blue-600 disabled:opacity-50 dark:text-blue-400"
+              >
+                {busy ? "saving…" : "save"}
+              </button>
+              {a.note && (
                 <button
-                  onClick={() => openNote(a)}
-                  className="ml-1.5 text-blue-600 print:hidden dark:text-blue-400"
-                  title="explain this line, e.g. why it ran late"
+                  type="button"
+                  onClick={() => void saveNote(a, "")}
+                  disabled={busy}
+                  className="text-red-600 disabled:opacity-50"
                 >
-                  {a.note ? "edit note" : "+ note"}
+                  remove
                 </button>
               )}
-            </Td>
-            <Td>{`Day ${a.day_number} · ${a.scheduled_start_hm}`}</Td>
-            <Td>
-              {a.actual_start_hm ? (
-                dayTime(a.actual_start_day, a.actual_start_hm, a.day_number)
-              ) : (
-                <span className="text-neutral-500">·</span>
-              )}
-              {adjustButton(a)}
-            </Td>
-            <Td right>
-              <Delta v={a.start_delta_min} />
-            </Td>
-            <Td right cls="print:hidden">
-              {num(a.planned_duration_min, "m")}
-            </Td>
-            <Td right cls="print:hidden">
-              {num(a.actual_duration_min, "m")}
-            </Td>
-            <Td right>
-              <Delta v={a.duration_delta_min} />
-            </Td>
-            <Td>{`Day ${a.day_number} · ${a.scheduled_end_hm}`}</Td>
-            <Td>
-              {a.actual_end_hm ? (
-                dayTime(a.actual_end_day, a.actual_end_hm, a.day_number)
-              ) : (
-                <span className="text-neutral-500">·</span>
-              )}
-              {hasEnd(a) && adjustButton(a)}
-            </Td>
-            <Td right>
-              <Delta v={a.end_delta_min} />
-            </Td>
-          </tr>
-          {a.note && noting !== a.activity_id && (
-            <tr>
-              <td
-                colSpan={10}
-                className="px-3 pb-2 pt-0 text-[12.5px] italic text-neutral-600 dark:text-neutral-400"
+              <button
+                type="button"
+                onClick={() => setNoting(null)}
+                className="text-neutral-500"
               >
-                ↳ {a.note}
-                {a.note_by && (
-                  <span className="ml-1.5 not-italic text-neutral-400">
-                    · {a.note_by}
-                  </span>
-                )}
-              </td>
-            </tr>
-          )}
-          {noting === a.activity_id && (
-            <tr className="print:hidden">
-              <td
-                colSpan={10}
-                className="bg-neutral-50 px-3 py-2 dark:bg-neutral-800/50"
-              >
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void saveNote(a, noteText);
-                  }}
-                  className="flex flex-wrap items-center gap-2 text-[12.5px]"
-                >
+                cancel
+              </button>
+              {rowErr && <span className="text-red-600">{rowErr}</span>}
+            </form>
+          </td>
+        </tr>
+      )}
+      {editing === a.activity_id && (
+        <tr className="print:hidden">
+          <td
+            colSpan={10}
+            className="bg-neutral-50 px-3 py-2 dark:bg-neutral-800/50"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+              <label className="flex items-center gap-1">
+                start
+                <input
+                  type="datetime-local"
+                  value={start}
+                  onChange={(e) => setStart(e.target.value)}
+                  className={inputCls}
+                />
+              </label>
+              {hasEnd(a) && (
+                <label className="flex items-center gap-1">
+                  end
                   <input
-                    autoFocus
-                    value={noteText}
-                    onChange={(e) => setNoteText(e.target.value)}
-                    maxLength={500}
-                    placeholder="e.g. scrambler shortage, ran 15 min late"
-                    className={`${inputCls} min-w-0 flex-1 basis-64`}
+                    type="datetime-local"
+                    value={end}
+                    onChange={(e) => setEnd(e.target.value)}
+                    className={inputCls}
                   />
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="font-semibold text-blue-600 disabled:opacity-50 dark:text-blue-400"
-                  >
-                    {busy ? "saving…" : "save"}
-                  </button>
-                  {a.note && (
-                    <button
-                      type="button"
-                      onClick={() => void saveNote(a, "")}
-                      disabled={busy}
-                      className="text-red-600 disabled:opacity-50"
-                    >
-                      remove
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setNoting(null)}
-                    className="text-neutral-500"
-                  >
-                    cancel
-                  </button>
-                  {rowErr && <span className="text-red-600">{rowErr}</span>}
-                </form>
-              </td>
-            </tr>
-          )}
-          {editing === a.activity_id && (
-            <tr className="print:hidden">
-              <td
-                colSpan={10}
-                className="bg-neutral-50 px-3 py-2 dark:bg-neutral-800/50"
+                </label>
+              )}
+              <button
+                onClick={() => void save(a)}
+                disabled={busy}
+                className="font-semibold text-blue-600 disabled:opacity-50 dark:text-blue-400"
               >
-                <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-                  <label className="flex items-center gap-1">
-                    start
-                    <input
-                      type="datetime-local"
-                      value={start}
-                      onChange={(e) => setStart(e.target.value)}
-                      className={inputCls}
-                    />
-                  </label>
-                  {hasEnd(a) && (
-                    <label className="flex items-center gap-1">
-                      end
-                      <input
-                        type="datetime-local"
-                        value={end}
-                        onChange={(e) => setEnd(e.target.value)}
-                        className={inputCls}
-                      />
-                    </label>
-                  )}
-                  <button
-                    onClick={() => void save(a)}
-                    disabled={busy}
-                    className="font-semibold text-blue-600 disabled:opacity-50 dark:text-blue-400"
-                  >
-                    {busy ? "saving…" : "save"}
-                  </button>
-                  <button
-                    onClick={() => setEditing(null)}
-                    className="text-neutral-500"
-                  >
-                    cancel
-                  </button>
-                  <span className="text-neutral-400">
-                    (your device&apos;s time zone)
-                  </span>
-                  {rowErr && <span className="text-red-600">{rowErr}</span>}
-                </div>
-              </td>
-            </tr>
+                {busy ? "saving…" : "save"}
+              </button>
+              <button
+                onClick={() => setEditing(null)}
+                className="text-neutral-500"
+              >
+                cancel
+              </button>
+              <span className="text-neutral-400">
+                (your device&apos;s time zone)
+              </span>
+              {rowErr && <span className="text-red-600">{rowErr}</span>}
+            </div>
+          </td>
+        </tr>
+      )}
+    </Fragment>
+  );
+
+  return (
+    <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
+      {view === "groups"
+        ? activities.map(renderActivity)
+        : linesOf(activities).map((l) =>
+            "groups" in l ? (
+              <Fragment key={l.key}>
+                <RoundRow
+                  groups={l.groups}
+                  open={expanded.has(l.key)}
+                  onToggle={() =>
+                    setExpanded((m) => {
+                      const n = new Set(m);
+                      if (n.has(l.key)) n.delete(l.key);
+                      else n.add(l.key);
+                      return n;
+                    })
+                  }
+                />
+                {expanded.has(l.key) && l.groups.map(renderActivity)}
+              </Fragment>
+            ) : (
+              renderActivity(l.a)
+            ),
           )}
-        </Fragment>
-      ))}
     </tbody>
+  );
+}
+
+type View = "rounds" | "groups";
+
+type Line = { a: ReportActivity } | { key: string; groups: ReportActivity[] };
+
+/** a stage's rows with each round's groups folded into one line, placed
+ * where its first group was; rounds without groups and logistics as-is */
+function linesOf(rows: ReportActivity[]): Line[] {
+  const out: Line[] = [];
+  const byRound = new Map<string, ReportActivity[]>();
+  for (const a of rows) {
+    if (a.group_number == null || !a.round_code || a.derived) {
+      out.push({ a });
+      continue;
+    }
+    let groups = byRound.get(a.round_code);
+    if (!groups) {
+      groups = [];
+      byRound.set(a.round_code, groups);
+      out.push({ key: `round:${a.round_code}`, groups });
+    }
+    groups.push(a);
+  }
+  // a single group isn't worth folding
+  return out.map((l) =>
+    "groups" in l && l.groups.length === 1 ? { a: l.groups[0] } : l,
+  );
+}
+
+const ms = (iso: string) => new Date(iso).getTime();
+const round1 = (v: number) => Math.round(v * 10) / 10;
+/** minutes b-a, like the backend's deltas (positive = late / longer) */
+const minsBetween = (a: string, b: string) => round1((ms(b) - ms(a)) / 60000);
+
+function pick(
+  groups: ReportActivity[],
+  get: (a: ReportActivity) => string | null,
+  latest: boolean,
+): ReportActivity | null {
+  let best: ReportActivity | null = null;
+  for (const g of groups) {
+    const v = get(g);
+    if (!v) continue;
+    const b = best && get(best);
+    if (!b || (latest ? ms(v) > ms(b) : ms(v) < ms(b))) best = g;
+  }
+  return best;
+}
+
+/** One stage's whole round: first group's start to last group's end, so a
+ * delay piled onto one group (or late group-to-group clicks) washes out. */
+function RoundRow({
+  groups,
+  open,
+  onToggle,
+}: {
+  groups: ReportActivity[];
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const ps = pick(groups, (g) => g.scheduled_start_utc, false)!;
+  const pe = pick(groups, (g) => g.scheduled_end_utc, true)!;
+  const as = pick(groups, (g) => g.actual_start_utc, false);
+  const finished = groups.every((g) => g.actual_end_utc && !g.still_running);
+  const ae = finished ? pick(groups, (g) => g.actual_end_utc, true) : null;
+  const ran = groups.filter((g) => g.ran).length;
+  const notes = groups.filter((g) => g.note).length;
+
+  const plannedDur = minsBetween(ps.scheduled_start_utc, pe.scheduled_end_utc);
+  const actualDur =
+    as && ae ? minsBetween(as.actual_start_utc!, ae.actual_end_utc!) : null;
+  return (
+    <tr className={ran ? "" : "text-neutral-400"}>
+      <Td>
+        <button
+          onClick={onToggle}
+          aria-expanded={open}
+          className="mr-1 w-3 text-neutral-500 print:hidden"
+          title={open ? "hide groups" : "show groups"}
+        >
+          {open ? "▾" : "▸"}
+        </button>
+        {ps.round_name}
+        <span className="ml-1 text-neutral-500">
+          {groups.length} groups
+          {ran < groups.length && ` (${ran} run)`}
+        </span>
+        {notes > 0 && (
+          <span
+            className="ml-1 text-neutral-500"
+            title="groups with a note: expand to read them"
+          >
+            📝{notes > 1 ? notes : ""}
+          </span>
+        )}
+      </Td>
+      <Td>{`Day ${ps.day_number} · ${ps.scheduled_start_hm}`}</Td>
+      <Td>
+        {as ? (
+          dayTime(as.actual_start_day, as.actual_start_hm, ps.day_number)
+        ) : (
+          <span className="text-neutral-500">·</span>
+        )}
+      </Td>
+      <Td right>
+        <Delta
+          v={
+            as
+              ? minsBetween(ps.scheduled_start_utc, as.actual_start_utc!)
+              : null
+          }
+        />
+      </Td>
+      <Td right cls="print:hidden">
+        {num(plannedDur, "m")}
+      </Td>
+      <Td right cls="print:hidden">
+        {num(actualDur, "m")}
+      </Td>
+      <Td right>
+        <Delta v={actualDur != null ? round1(actualDur - plannedDur) : null} />
+      </Td>
+      <Td>{`Day ${pe.day_number} · ${pe.scheduled_end_hm}`}</Td>
+      <Td>
+        {ae ? (
+          dayTime(ae.actual_end_day, ae.actual_end_hm, pe.day_number)
+        ) : (
+          <span className="text-neutral-500">·</span>
+        )}
+      </Td>
+      <Td right>
+        <Delta
+          v={ae ? minsBetween(pe.scheduled_end_utc, ae.actual_end_utc!) : null}
+        />
+      </Td>
+    </tr>
   );
 }
 

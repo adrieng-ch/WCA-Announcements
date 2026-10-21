@@ -281,7 +281,27 @@ human set those times); `POST .../activities/{id}/resolve` logs a
 from `suggestions` to the response's `resolved` list (with `resolved_at`
 and what the rules still say, never suggested times), shown in the
 panel's "Resolved" tab. `.../unresolve` (`0011`) reopens it; the latest of
-the two in the log wins. The log matches on
+the two in the log wins.
+
+**Round smoothing** (rule 7, `round_overrun`): a round's last group on a
+stage ran ≥15 min over and ≥3× the other groups' typical overrun, with
+contiguous group clicks, no note and no adjust on that last group: the
+delay may be late group-to-group clicks piled onto it. The stage's outer
+span is kept and the inner boundaries move onto an *independent* parallel
+stage's group starts if one aligns, else proportional to planned lengths.
+A stage whose clicks are within 10 s of ours is a **mirror** (one operator
+driving both, as at SwissNationals): no evidence either way, smoothed with
+us. An independent stage whose last group also ran long means a real
+delay: no suggestion. Always `low`, and the whole round across mirrored
+stages shares a `batch` (`round:<code>`): the panel groups it under one
+row and applies/resolves/reopens it as one; one resolved member resolves
+the batch, so half a round can never be re-timed. Earlier fixes inside
+the round merge into it.
+
+The report has a **Rounds / Groups** switch (`ReportView`, frontend
+only): "rounds" folds each stage's groups of a round into one line (first
+group start → last group end, so piled-up group delays wash out),
+expandable per round. The log matches on
 `activity_id`, not code (lunch has the same code every day).
 
 **Breaks are venue-wide but stored in one room** (`breaks.go`): the WCIF

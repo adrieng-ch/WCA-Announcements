@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   adjustTimes,
   getCleanup,
@@ -29,6 +29,41 @@ function hasFix(s: CleanupSuggestion): boolean {
 
 function span(start: string | null, end: string | null): string {
   return start || end ? `${start ?? "·"}–${end ?? "·"}` : "not recorded";
+}
+
+/** batch members gathered where the batch first appears; singles as-is */
+function entriesOf(
+  rows: CleanupSuggestion[],
+): { batch?: string; items: CleanupSuggestion[] }[] {
+  const out: { batch?: string; items: CleanupSuggestion[] }[] = [];
+  const byBatch = new Map<string, CleanupSuggestion[]>();
+  for (const r of rows) {
+    if (!r.batch) {
+      out.push({ items: [r] });
+      continue;
+    }
+    let items = byBatch.get(r.batch);
+    if (!items) {
+      items = [];
+      byBatch.set(r.batch, items);
+      out.push({ batch: r.batch, items });
+    }
+    items.push(r);
+  }
+  return out;
+}
+
+/** "Pyraminx, Round 1, Group 3" -> "Pyraminx, Round 1" */
+function roundName(x: CleanupSuggestion): string {
+  return x.name.replace(/, Group \d+.*$/, "");
+}
+
+/** the batch's own explanation, once (identical apart from the stage) */
+function batchMessage(items: CleanupSuggestion[]): string {
+  const m = items
+    .flatMap((x) => x.issues)
+    .find((i) => i.kind === "round_overrun");
+  return m?.message ?? "";
 }
 
 type Tab = "review" | "resolved";
@@ -103,6 +138,115 @@ export function CleanupPanel({
   const safe = review.filter((s) => s.confidence === "high");
   const fixes = review.filter(hasFix).length;
   const rows = shown === "review" ? review : resolved;
+
+  const statusTag = (x: CleanupSuggestion) =>
+    shown === "review" ? (
+      <span
+        className={`mt-0.5 inline-block rounded px-1.5 text-[11px] font-semibold ${badge[x.confidence || ""]}`}
+      >
+        {badgeText[x.confidence || ""]}
+      </span>
+    ) : (
+      <span className="text-[12px] text-neutral-500">
+        resolved{x.resolved_at_hm ? ` at ${x.resolved_at_hm}` : ""}
+      </span>
+    );
+
+  // apply / resolved / reopen for one item, or a whole batch at once
+  const actions = (items: CleanupSuggestion[], key: string) => {
+    const ids = items.map((x) => x.activity_id);
+    if (shown === "resolved")
+      return (
+        <button
+          onClick={() =>
+            void run(`reopen:${key}`, async () => {
+              for (const id of ids) await unresolveCleanup(compId, id);
+            })
+          }
+          disabled={busy !== null}
+          className="text-blue-600 disabled:opacity-50 dark:text-blue-400"
+          title="put it back in review (logged)"
+        >
+          {busy === `reopen:${key}` ? "…" : "reopen"}
+        </button>
+      );
+    return (
+      <>
+        {items.some(hasFix) && (
+          <button
+            onClick={() =>
+              void run(`apply:${key}`, () => apply(items.filter(hasFix)))
+            }
+            disabled={busy !== null}
+            className="font-semibold text-blue-600 disabled:opacity-50 dark:text-blue-400"
+          >
+            {busy === `apply:${key}`
+              ? "applying…"
+              : items.length > 1
+                ? "apply round"
+                : "apply"}
+          </button>
+        )}
+        <button
+          onClick={() =>
+            void run(`resolve:${key}`, async () => {
+              for (const id of ids) await resolveCleanup(compId, id);
+            })
+          }
+          disabled={busy !== null}
+          className="ml-2 text-neutral-500 disabled:opacity-50"
+          title="keep the recorded times as they are; moves it to the Resolved tab (logged)"
+        >
+          {busy === `resolve:${key}` ? "…" : "resolved"}
+        </button>
+      </>
+    );
+  };
+
+  // inBatch: a group under its round's header row, which carries the
+  // explanation and the buttons; the row keeps only its own times and any
+  // other issue of its own
+  const row = (x: CleanupSuggestion, inBatch: boolean) => {
+    const issues = inBatch
+      ? x.issues.filter((i) => i.kind !== "round_overrun")
+      : x.issues;
+    return (
+      <tr key={x.activity_id} className="align-top">
+        <td className={`whitespace-nowrap px-2 py-2 ${inBatch ? "pl-5" : ""}`}>
+          Day {x.day_number} · {x.scheduled_start_hm}
+          <div className="text-neutral-500">{x.room}</div>
+        </td>
+        <td className="px-2 py-2">
+          {x.name}
+          {!inBatch && <div>{statusTag(x)}</div>}
+        </td>
+        <td className="whitespace-nowrap px-2 py-2 tabular-nums">
+          <span className="text-neutral-500">
+            {span(x.actual_start_hm, x.actual_end_hm)}
+          </span>
+          {hasFix(x) && (
+            <>
+              {" → "}
+              <b>{span(x.suggested_start_hm, x.suggested_end_hm)}</b>
+            </>
+          )}
+          <div className="text-neutral-500">
+            planned {x.scheduled_start_hm}–{x.scheduled_end_hm}
+          </div>
+        </td>
+        <td className="px-2 py-2 text-neutral-600 dark:text-neutral-400">
+          {issues.length > 0
+            ? issues.map((i, n) => <div key={n}>{i.message}</div>)
+            : !inBatch && (
+                <span className="text-neutral-400">no longer flagged</span>
+              )}
+        </td>
+        <td className="whitespace-nowrap px-2 py-2 text-right">
+          {!inBatch && actions([x], String(x.activity_id))}
+        </td>
+      </tr>
+    );
+  };
 
   const tabCls = (t: Tab) =>
     `-mb-px border-b-2 px-1 pb-1.5 text-[13px] ${
@@ -197,104 +341,36 @@ export function CleanupPanel({
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
-                {rows.map((s) => (
-                  <tr key={s.activity_id} className="align-top">
-                    <td className="whitespace-nowrap px-2 py-2">
-                      Day {s.day_number} · {s.scheduled_start_hm}
-                      <div className="text-neutral-500">{s.room}</div>
-                    </td>
-                    <td className="px-2 py-2">
-                      {s.name}
-                      <div>
-                        {shown === "review" ? (
-                          <span
-                            className={`mt-0.5 inline-block rounded px-1.5 text-[11px] font-semibold ${badge[s.confidence || ""]}`}
-                          >
-                            {badgeText[s.confidence || ""]}
+                {entriesOf(rows).map((e) =>
+                  e.batch ? (
+                    <Fragment key={e.batch}>
+                      <tr className="align-top bg-neutral-50 dark:bg-neutral-800/40">
+                        <td colSpan={3} className="px-2 py-2">
+                          <span className="font-semibold">
+                            {roundName(e.items[0])}
                           </span>
-                        ) : (
-                          <span className="text-[12px] text-neutral-500">
-                            resolved
-                            {s.resolved_at_hm ? ` at ${s.resolved_at_hm}` : ""}
+                          <span className="ml-1.5 text-neutral-500">
+                            ·{" "}
+                            {[...new Set(e.items.map((x) => x.room))].join(
+                              ", ",
+                            )}{" "}
+                            · {e.items.length} groups re-timed together
                           </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-2 tabular-nums">
-                      <span className="text-neutral-500">
-                        {span(s.actual_start_hm, s.actual_end_hm)}
-                      </span>
-                      {hasFix(s) && (
-                        <>
-                          {" → "}
-                          <b>
-                            {span(s.suggested_start_hm, s.suggested_end_hm)}
-                          </b>
-                        </>
-                      )}
-                      <div className="text-neutral-500">
-                        planned {s.scheduled_start_hm}–{s.scheduled_end_hm}
-                      </div>
-                    </td>
-                    <td className="px-2 py-2 text-neutral-600 dark:text-neutral-400">
-                      {s.issues.length > 0 ? (
-                        s.issues.map((i, n) => <div key={n}>{i.message}</div>)
-                      ) : (
-                        <span className="text-neutral-400">
-                          no longer flagged
-                        </span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-2 py-2 text-right">
-                      {shown === "review" ? (
-                        <>
-                          {hasFix(s) && (
-                            <button
-                              onClick={() =>
-                                void run(`apply:${s.activity_id}`, () =>
-                                  apply([s]),
-                                )
-                              }
-                              disabled={busy !== null}
-                              className="font-semibold text-blue-600 disabled:opacity-50 dark:text-blue-400"
-                            >
-                              {busy === `apply:${s.activity_id}`
-                                ? "applying…"
-                                : "apply"}
-                            </button>
-                          )}
-                          <button
-                            onClick={() =>
-                              void run(`resolve:${s.activity_id}`, () =>
-                                resolveCleanup(compId, s.activity_id),
-                              )
-                            }
-                            disabled={busy !== null}
-                            className="ml-2 text-neutral-500 disabled:opacity-50"
-                            title="keep the recorded times as they are; moves it to the Resolved tab (logged)"
-                          >
-                            {busy === `resolve:${s.activity_id}`
-                              ? "…"
-                              : "resolved"}
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          onClick={() =>
-                            void run(`reopen:${s.activity_id}`, () =>
-                              unresolveCleanup(compId, s.activity_id),
-                            )
-                          }
-                          disabled={busy !== null}
-                          className="text-blue-600 disabled:opacity-50 dark:text-blue-400"
-                          title="put it back in review (logged)"
-                        >
-                          {busy === `reopen:${s.activity_id}` ? "…" : "reopen"}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                          <div>{statusTag(e.items[0])}</div>
+                        </td>
+                        <td className="px-2 py-2 text-neutral-600 dark:text-neutral-400">
+                          {batchMessage(e.items)}
+                        </td>
+                        <td className="whitespace-nowrap px-2 py-2 text-right">
+                          {actions(e.items, e.batch)}
+                        </td>
+                      </tr>
+                      {e.items.map((x) => row(x, true))}
+                    </Fragment>
+                  ) : (
+                    row(e.items[0], false)
+                  ),
+                )}
               </tbody>
             </table>
           </div>

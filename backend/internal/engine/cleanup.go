@@ -45,6 +45,9 @@ type CleanupSuggestion struct {
 	ScheduledEndHM   string         `json:"scheduled_end_hm"`
 	Issues           []CleanupIssue `json:"issues"`
 	Confidence       string         `json:"confidence"` // "" for review-only
+	// Batch: suggestions sharing one only make sense together (a whole
+	// round's groups re-timed at once): apply/resolve/reopen them as one.
+	Batch string `json:"batch,omitempty"`
 	// ResolvedAt: when it was marked resolved (only in Cleanup.Resolved).
 	ResolvedAt        *string `json:"resolved_at,omitempty"`
 	ResolvedAtHM      *string `json:"resolved_at_hm,omitempty"`
@@ -75,6 +78,7 @@ type cw struct {
 	start, end         *time.Time
 	issues             []CleanupIssue
 	low                bool
+	batch              string
 }
 
 func (w *cw) ran() bool          { return w.a.IsRound && w.start != nil && w.end != nil }
@@ -137,6 +141,10 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		case "unresolve":
 			delete(resolvedAt, e.ActivityID)
 		}
+	}
+	notes, err := s.ActivityNotes(ctx, compID)
+	if err != nil {
+		return nil, err
 	}
 	clock := func(t *time.Time) string { return t.In(loc).Format("15:04") }
 	mins := func(d time.Duration) int { return int(math.Round(d.Minutes())) }
@@ -313,7 +321,164 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		w.start = tp(to)
 	}
 
-	// 7. Fixed-length attempts (FMC, MBLD) can't be much shorter than planned.
+	// 7. A round's last group ran far over while its others didn't: the
+	// group-to-group clicks may have drifted late and piled the delay onto
+	// the one clicked promptly. Keep the round's span on this stage (its
+	// first start and last end are clicked at visible moments) and move only
+	// the boundaries inside it: onto an independent parallel stage's group
+	// starts when it has them (a split round's groups start together), else
+	// by planned lengths. One guess for the whole round across stages (a
+	// batch); it may well have really happened, which is what resolved + a
+	// note are for.
+	//
+	// A parallel stage only counts as evidence when it was clicked on its
+	// own: one operator often drives both stages, clicking them seconds
+	// apart, and a mirror says nothing new. Mirrored stages are smoothed
+	// alongside, in the same batch.
+	type roundKey struct {
+		room int64
+		code string
+	}
+	rounds := map[roundKey][]*cw{}
+	var keys []roundKey
+	for _, w := range ws {
+		if !w.ran() || w.a.GroupNumber == nil || w.a.RoundCode == nil {
+			continue
+		}
+		k := roundKey{w.a.RoomID, *w.a.RoundCode}
+		if rounds[k] == nil {
+			keys = append(keys, k)
+		}
+		rounds[k] = append(rounds[k], w)
+	}
+	for _, gs := range rounds {
+		sort.Slice(gs, func(i, j int) bool { return gs[i].start.Before(*gs[j].start) })
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].room != keys[j].room {
+			return keys[i].room < keys[j].room
+		}
+		return keys[i].code < keys[j].code
+	})
+	over := func(w *cw) time.Duration { return w.dur() - w.planned() }
+	near := func(a, b time.Time) bool { return math.Abs(a.Sub(b).Seconds()) < 10 }
+	// mirrored: every group boundary clicked within seconds of the other's
+	mirrored := func(a, b []*cw) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			if !near(*a[i].start, *b[i].start) || !near(*a[i].end, *b[i].end) {
+				return false
+			}
+		}
+		return true
+	}
+	// someone already decided how long the last group took (adjusted it,
+	// e.g. by applying this very suggestion, or explained it in a note):
+	// leave the round alone. Earlier groups adjusted by other fixes are fine
+	// to re-smooth: the round's outer span is kept either way.
+	settled := func(gs []*cw) bool {
+		last := gs[len(gs)-1]
+		return adjusted[last.a.ID] || notes[last.a.ID].Note != ""
+	}
+	smoothed := map[roundKey]bool{}
+	for _, k := range keys {
+		gs := rounds[k]
+		n := len(gs)
+		last := gs[n-1]
+		if n < 2 || smoothed[k] || settled(gs) {
+			continue
+		}
+		contiguous := true
+		for i := 1; i < n; i++ {
+			contiguous = contiguous && sameInstant(gs[i].start, gs[i-1].end)
+		}
+		others := make([]time.Duration, 0, n-1)
+		for _, w := range gs[:n-1] {
+			others = append(others, over(w))
+		}
+		sort.Slice(others, func(i, j int) bool { return others[i] < others[j] })
+		typical := max(others[len(others)/2], 0)
+		lastOver := over(last)
+		if !contiguous || lastOver < 15*time.Minute || lastOver < 3*typical {
+			continue
+		}
+
+		group := []roundKey{k} // this stage + the ones mirroring it
+		var ref []*cw          // an independent stage's groups, aligned with ours
+		realDelay := false
+		for _, k2 := range keys {
+			g2 := rounds[k2]
+			if k2.code != k.code || k2 == k {
+				continue
+			}
+			if mirrored(gs, g2) {
+				if !settled(g2) {
+					group = append(group, k2)
+				}
+				continue
+			}
+			// an independent stage whose last group also ran long: real delay
+			if over(g2[len(g2)-1]) >= 15*time.Minute {
+				realDelay = true
+			}
+			if ref == nil && len(g2) == n {
+				ok := true
+				for i := 1; i < n; i++ {
+					b := *g2[i].start
+					ok = ok && g2[i].a.ScheduledStart.Equal(gs[i].a.ScheduledStart) &&
+						b.After(*g2[i-1].start) && b.After(*gs[0].start) && b.Before(*last.end)
+				}
+				if ok {
+					ref = g2
+				}
+			}
+		}
+		if realDelay {
+			continue
+		}
+
+		batch := "round:" + k.code
+		for _, gk := range group {
+			g := rounds[gk]
+			bounds := make([]time.Time, n+1)
+			bounds[0], bounds[n] = *g[0].start, *g[n-1].end
+			how := "by planned lengths"
+			if ref != nil {
+				for i := 1; i < n; i++ {
+					bounds[i] = *ref[i].start
+				}
+				how = "onto " + ref[0].a.RoomName + "'s group starts"
+			} else {
+				var total, acc time.Duration
+				for _, w := range g {
+					total += w.planned()
+				}
+				span := bounds[n].Sub(bounds[0])
+				for i := 1; i < n; i++ {
+					acc += g[i-1].planned()
+					bounds[i] = bounds[0].Add(time.Duration(float64(span) * float64(acc) / float64(total)))
+				}
+			}
+			also := ""
+			if len(group) > 1 {
+				also = " (stages clicked together are smoothed together)"
+			}
+			for _, w := range g {
+				w.note("round_overrun", "%s ran %d min over (other groups typically %+d): late group-to-group clicks may have piled the delay onto it. "+
+					"Spread over the round's %s–%s %s%s; if it really happened, mark resolved and add a note",
+					g[n-1].a.ActivityCode, mins(over(g[n-1])), mins(typical), clock(&bounds[0]), clock(&bounds[n]), how, also)
+			}
+			for i, w := range g {
+				w.start, w.end = tp(bounds[i]), tp(bounds[i+1])
+				w.low, w.batch = true, batch
+			}
+			smoothed[gk] = true
+		}
+	}
+
+	// 8. Fixed-length attempts (FMC, MBLD) can't be much shorter than planned.
 	review := map[*cw]bool{}
 	for _, w := range ws {
 		if w.ran() && !adjusted[w.a.ID] && attemptCode.MatchString(w.a.ActivityCode) && float64(w.dur()) < 0.75*float64(w.planned()) {
@@ -322,7 +487,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		}
 	}
 
-	// 8. Far over plan with nothing above explaining it: maybe real, maybe a
+	// 9. Far over plan with nothing above explaining it: maybe real, maybe a
 	// late click. Only a human knows, unless one already adjusted it.
 	for _, w := range ws {
 		if !w.ran() || len(w.issues) > 0 || adjusted[w.a.ID] {
@@ -336,7 +501,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		}
 	}
 
-	// 9. Breaks get real times, from the gap between rounds around them
+	// 10. Breaks get real times, from the gap between rounds around them
 	// (breakFills, on the corrected times above). A break is stored in one
 	// room: time it by that stage, or by the first stage that broke for it
 	// if its own room had no rounds around it.
@@ -366,9 +531,20 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 			f.RoomName, clock(w.start), clock(w.end), mins(f.End.Sub(f.Start)), mins(w.planned()))
 	}
 
+	// A batch is resolved as a whole: one resolved member resolves all, so
+	// applying it can never re-time half a round.
+	batchResolved := map[string]time.Time{}
+	for _, w := range ws {
+		if at, ok := resolvedAt[w.a.ID]; ok && w.batch != "" {
+			batchResolved[w.batch] = at
+		}
+	}
 	out, done := []CleanupSuggestion{}, []CleanupSuggestion{}
 	for _, w := range ws {
 		at, isResolved := resolvedAt[w.a.ID]
+		if bat, ok := batchResolved[w.batch]; ok && w.batch != "" {
+			at, isResolved = bat, true
+		}
 		if len(w.issues) == 0 && !isResolved {
 			continue
 		}
@@ -378,6 +554,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 			ScheduledStartHM: w.a.ScheduledStart.In(loc).Format("15:04"),
 			ScheduledEndHM:   w.a.ScheduledEnd.In(loc).Format("15:04"),
 			Issues:           w.issues,
+			Batch:            w.batch,
 			ActualStartUTC:   isop(w.origStart), ActualEndUTC: isop(w.origEnd),
 			ActualStartHM: hm(w.origStart, loc), ActualEndHM: hm(w.origEnd, loc),
 		}
