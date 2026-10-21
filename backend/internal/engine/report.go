@@ -80,6 +80,28 @@ type RoomSummary struct {
 	DurationDelta         *Stats   `json:"duration_delta"`
 }
 
+// NonSimultaneousStart: a split round's parallel groups whose recorded
+// starts are more than desyncThreshold apart -- for the delegate report.
+// From the recorded times as they stand (correct a late click with adjust
+// and it drops off); notes say why.
+type NonSimultaneousStart struct {
+	RoundName        string                 `json:"round_name"`
+	RoundCode        string                 `json:"round_code"`
+	DayNumber        int                    `json:"day_number"`
+	ScheduledStartHM string                 `json:"scheduled_start_hm"`
+	SpreadMin        float64                `json:"spread_min"`
+	Stages           []NonSimultaneousStage `json:"stages"` // earliest first
+}
+
+type NonSimultaneousStage struct {
+	Room          string  `json:"room"`
+	ActivityID    int64   `json:"activity_id"`
+	Name          string  `json:"name"`
+	ActualStartHM string  `json:"actual_start_hm"`
+	AfterFirstMin float64 `json:"after_first_min"` // how long after the earliest stage
+	Note          string  `json:"note"`
+}
+
 type BiggestSlip struct {
 	Room           string  `json:"room"`
 	Name           string  `json:"name"`
@@ -115,6 +137,8 @@ type Report struct {
 	Overall       Overall          `json:"overall"`
 	Activities    []ReportActivity `json:"activities"`
 	OperatorLog   []LogEntryDTO    `json:"operator_log"`
+	// NonSimultaneousStarts: [] when every split round started together.
+	NonSimultaneousStarts []NonSimultaneousStart `json:"non_simultaneous_starts"`
 }
 
 // ---- helpers ----
@@ -374,7 +398,30 @@ func ScheduleReport(ctx context.Context, s store.Store, compID string, at time.T
 		GeneratedAt: iso(at), Complete: complete,
 		Rooms: roomSummaries(trackable, loc), Overall: overallSummary(trackable),
 		Activities: acts, OperatorLog: logs,
+		NonSimultaneousStarts: nonSimultaneous(rows, notes, dayOf, loc),
 	}, nil
+}
+
+func nonSimultaneous(rows []store.Activity, notes map[int64]store.ActivityNote, dayOf func(time.Time) int, loc *time.Location) []NonSimultaneousStart {
+	out := []NonSimultaneousStart{}
+	for _, sl := range desyncSlots(rows) {
+		first := *sl.Acts[0].ActualStart
+		ns := NonSimultaneousStart{
+			RoundName: roundNameOf(sl.Acts[0]), RoundCode: sl.RoundCode,
+			DayNumber: dayOf(sl.ScheduledStart), ScheduledStartHM: sl.ScheduledStart.In(loc).Format("15:04"),
+			SpreadMin: round1(sl.Spread.Minutes()),
+		}
+		for _, a := range sl.Acts {
+			ns.Stages = append(ns.Stages, NonSimultaneousStage{
+				Room: a.RoomName, ActivityID: a.ID, Name: a.Name,
+				ActualStartHM: a.ActualStart.In(loc).Format("15:04"),
+				AfterFirstMin: round1(a.ActualStart.Sub(first).Minutes()),
+				Note:          notes[a.ID].Note,
+			})
+		}
+		out = append(out, ns)
+	}
+	return out
 }
 
 func parseISO(s *string) *time.Time {

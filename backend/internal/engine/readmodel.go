@@ -91,6 +91,10 @@ type RoomView struct {
 	// (e.g. cube submission for a later round's event) -- never a "next" gap,
 	// see concurrentOthersOf.
 	ConcurrentOthers []OtherActivityDTO `json:"concurrent_others"`
+	// ParallelStarted: other stages already started the group this room is
+	// about to start (next_up[0]): the console warns before the click that
+	// would make a split round's starts non-simultaneous. Console only.
+	ParallelStarted *ParallelStartedDTO `json:"parallel_started"`
 	// DayEndedAt: when the last day_end mark for this room was logged, valid
 	// only when DayEnded is true. Adjustable, see PATCH /api/rooms/{id}/day-mark.
 	DayEndedAt *string `json:"day_ended_at,omitempty"`
@@ -308,12 +312,16 @@ func RoomViewOf(ctx context.Context, s store.Store, compID string, roomID int64,
 		dayEndedAt = isop(&marks[len(marks)-1].OccurredAt)
 	}
 	var endedDay, nextDay int
+	var parallel *ParallelStartedDTO
 	if (isDayEnded && latestDone != nil) || len(nextRows) > 0 {
 		rows, err := s.AllActivities(ctx, compID)
 		if err != nil {
 			return nil, err
 		}
 		dayOf := dayIndexer(rows, loc)
+		if len(nextRows) > 0 {
+			parallel = parallelStartedOf(&nextRows[0], rows)
+		}
 		if isDayEnded && latestDone != nil {
 			endedDay = dayOf(latestDone.ScheduledStart)
 		}
@@ -326,6 +334,7 @@ func RoomViewOf(ctx context.Context, s store.Store, compID string, roomID int64,
 		Counts: Counts{Done: done, Pending: pending}, CanRevert: canRevert, SiblingStatus: ss,
 		Assignments: asg, DayEnded: isDayEnded, EndedDayNumber: endedDay, NextDayNumber: nextDay,
 		NextOther: nextOther, ConcurrentOthers: concurrentOthers, DayEndedAt: dayEndedAt,
+		ParallelStarted: parallel,
 	}, nil
 }
 

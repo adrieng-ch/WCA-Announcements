@@ -131,7 +131,17 @@ Rationale: the gate added friction for a benefit that mostly guards a
 schedule _data_ problem, better caught once at ingestion.
 
 **Consequence:** simultaneous-start compliance is on the human operators
-(press both stages' buttons together). To bring the gate back, change
+(press both stages' buttons together). It is *surfaced*, never enforced
+(`engine/simultaneous.go`; parallel = same `round_code` + same scheduled
+start on different rooms, so a round the schedule staggers never pairs):
+live, `RoomView.parallel_started` tells a console another stage already
+started the group it's about to start (amber, red + card urgent after
+3 min; `ParallelWarning` in `AdminConsole`); post-comp, starts more than
+`desyncThreshold` (3 min) apart are a review-only `desync` cleanup batch
+(`slot:<code>:<unix>`: adjust the late click, or resolve with a note) and
+the report's `non_simultaneous_starts` section (recorded times + notes,
+printed, for the delegate report). Only each stage's *first* start in a
+slot counts: a stage may have several groups scheduled at the same time. To bring the gate back, change
 `engine.Advance` only: the sync-group data (`wcif.BuildSyncGroups`) already
 exists and wouldn't change.
 

@@ -373,9 +373,9 @@ func TestResolveCleanup(t *testing.T) {
 
 // Two stages split 333-r1 (Red G1/G3/G5, Blue G2/G4/G6, 20 min each from
 // 10:00), each clicked by its own operator. redLast/blueLast: how long each
-// stage's last group took; the others take their 20 min (Blue's starts a
-// few minutes off Red's, as independent clicks would be).
-func splitRound(t *testing.T, redLast, blueLast time.Duration) *fakeStore {
+// stage's last group took; the others take their 20 min. Blue's clicks run
+// blueOffset behind Red's, as independent clicks would.
+func splitRound(t *testing.T, redLast, blueLast, blueOffset time.Duration) *fakeStore {
 	t.Helper()
 	ctx := context.Background()
 	s := newFakeStore()
@@ -384,7 +384,10 @@ func splitRound(t *testing.T, redLast, blueLast time.Duration) *fakeStore {
 	code := "333-r1"
 	for room, name := range map[int64]string{1: "Red", 2: "Blue"} {
 		s.InsertRoom(ctx, testCompID, store.Room{ID: room, Name: name})
-		at := base.Add(time.Duration(room-1) * 3 * time.Minute) // Blue clicks 3 min later
+		at := base
+		if room == 2 {
+			at = base.Add(blueOffset)
+		}
 		for i := 0; i < 3; i++ {
 			g := int32(2*i + int(room))
 			d := 20 * time.Minute
@@ -407,7 +410,7 @@ func splitRound(t *testing.T, redLast, blueLast time.Duration) *fakeStore {
 func TestCleanupRoundOverrunIndependentStages(t *testing.T) {
 	// Red's last group +20 while Blue (clicked on its own) is clean: Red's
 	// boundaries move onto Blue's group starts; Blue isn't touched.
-	got := suggestionsByID(t, splitRound(t, 40*time.Minute, 20*time.Minute), testCompID)
+	got := suggestionsByID(t, splitRound(t, 40*time.Minute, 20*time.Minute, 3*time.Minute), testCompID)
 	checkSuggestions(t, got, map[int64]wantSg{
 		101: {"round_overrun", ConfidenceLow, "2026-01-10T10:00:00Z", "2026-01-10T10:23:00Z"},
 		103: {"round_overrun", ConfidenceLow, "2026-01-10T10:23:00Z", "2026-01-10T10:43:00Z"},
@@ -418,11 +421,11 @@ func TestCleanupRoundOverrunIndependentStages(t *testing.T) {
 	}
 
 	// both stages' last groups ran long, independently: a real delay
-	got = suggestionsByID(t, splitRound(t, 40*time.Minute, 40*time.Minute), testCompID)
+	got = suggestionsByID(t, splitRound(t, 40*time.Minute, 40*time.Minute, 3*time.Minute), testCompID)
 	checkSuggestions(t, got, nil, []int64{101, 102, 103, 104, 105, 106})
 
 	// a note on the last group explains it: left alone
-	s := splitRound(t, 40*time.Minute, 20*time.Minute)
+	s := splitRound(t, 40*time.Minute, 20*time.Minute, 3*time.Minute)
 	SetNote(context.Background(), s, testCompID, 105, "judge shortage", "x")
 	checkSuggestions(t, suggestionsByID(t, s, testCompID), nil, []int64{101, 103, 105})
 }

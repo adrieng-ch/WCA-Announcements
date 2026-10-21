@@ -66,6 +66,9 @@ export interface RoomView {
   next_day_number?: number;
   next_other: OtherActivity | null;
   concurrent_others: OtherActivity[];
+  /** other stages already started the split-round group this stage is about
+   * to start (next_up[0]); console only */
+  parallel_started?: { rooms: string[]; started_at: string } | null;
 }
 
 // A non-round schedule block (lunch, checkin, ...): informational only,
@@ -210,6 +213,9 @@ export interface Report {
     } | null;
   };
   activities: ReportActivity[];
+  /** split rounds whose parallel groups started >3 min apart, for the
+   * delegate report; [] when every one started together */
+  non_simultaneous_starts?: NonSimultaneousStart[];
   operator_log: {
     room: string;
     activity_code: string;
@@ -257,4 +263,21 @@ export interface Cleanup {
   suggestions: CleanupSuggestion[];
   /** marked resolved: kept as recorded, never with suggested times */
   resolved: CleanupSuggestion[];
+}
+
+export interface NonSimultaneousStart {
+  round_name: string;
+  round_code: string;
+  day_number: number;
+  scheduled_start_hm: string;
+  spread_min: number;
+  /** earliest first */
+  stages: {
+    room: string;
+    activity_id: number;
+    name: string;
+    actual_start_hm: string;
+    after_first_min: number;
+    note: string;
+  }[];
 }

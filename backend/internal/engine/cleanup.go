@@ -478,8 +478,53 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		}
 	}
 
-	// 8. Fixed-length attempts (FMC, MBLD) can't be much shorter than planned.
+	// review: flagged for a human, no suggested times
 	review := map[*cw]bool{}
+
+	// 8. A split round's parallel groups started more than desyncThreshold
+	// apart (on the times as corrected above, so an early advance already
+	// re-aligned isn't flagged). Regulations want them simultaneous, but the
+	// clicks can't say which stage is right: a late click (adjust that
+	// stage's start) or a real incident (resolve it, with a note for the
+	// delegate report). Review-only, one batch per slot. Skipped while a
+	// member still has another issue: fix that first, this re-evaluates.
+	{
+		cur := make([]store.Activity, 0, len(ws))
+		byAct := map[int64]*cw{}
+		for _, w := range ws {
+			if w.ran() {
+				a := w.a
+				a.ActualStart, a.ActualEnd = w.start, w.end
+				cur = append(cur, a)
+				byAct[a.ID] = w
+			}
+		}
+	slots:
+		for _, sl := range desyncSlots(cur) {
+			for _, a := range sl.Acts {
+				if len(byAct[a.ID].issues) > 0 {
+					continue slots
+				}
+			}
+			starts := ""
+			for i, a := range sl.Acts {
+				if i > 0 {
+					starts += ", "
+				}
+				starts += a.RoomName + " " + clock(a.ActualStart)
+			}
+			batch := fmt.Sprintf("slot:%s:%d", sl.RoundCode, sl.ScheduledStart.Unix())
+			for _, a := range sl.Acts {
+				w := byAct[a.ID]
+				w.note("desync", "parallel groups started %s apart (%s): a split round's groups must start together. "+
+					"If a stage clicked late, adjust its start; if it really happened, mark resolved with a note for the delegate report",
+					fmtGap(sl.Spread), starts)
+				review[w], w.batch = true, batch
+			}
+		}
+	}
+
+	// 9. Fixed-length attempts (FMC, MBLD) can't be much shorter than planned.
 	for _, w := range ws {
 		if w.ran() && !adjusted[w.a.ID] && attemptCode.MatchString(w.a.ActivityCode) && float64(w.dur()) < 0.75*float64(w.planned()) {
 			w.note("impossible", "%d min for a fixed-length attempt planned at %d min: check by hand", mins(w.dur()), mins(w.planned()))
@@ -487,7 +532,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		}
 	}
 
-	// 9. Far over plan with nothing above explaining it: maybe real, maybe a
+	// 10. Far over plan with nothing above explaining it: maybe real, maybe a
 	// late click. Only a human knows, unless one already adjusted it.
 	for _, w := range ws {
 		if !w.ran() || len(w.issues) > 0 || adjusted[w.a.ID] {
@@ -501,7 +546,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		}
 	}
 
-	// 10. Breaks get real times, from the gap between rounds around them
+	// 11. Breaks get real times, from the gap between rounds around them
 	// (breakFills, on the corrected times above). A break is stored in one
 	// room: time it by that stage, or by the first stage that broke for it
 	// if its own room had no rounds around it.

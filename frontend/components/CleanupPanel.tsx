@@ -58,11 +58,15 @@ function roundName(x: CleanupSuggestion): string {
   return x.name.replace(/, Group \d+.*$/, "");
 }
 
+/** the issue kind a batch is about, from its id ("round:..." / "slot:...") */
+function batchKind(batch: string): string {
+  return batch.startsWith("slot:") ? "desync" : "round_overrun";
+}
+
 /** the batch's own explanation, once (identical apart from the stage) */
-function batchMessage(items: CleanupSuggestion[]): string {
-  const m = items
-    .flatMap((x) => x.issues)
-    .find((i) => i.kind === "round_overrun");
+function batchMessage(batch: string, items: CleanupSuggestion[]): string {
+  const kind = batchKind(batch);
+  const m = items.flatMap((x) => x.issues).find((i) => i.kind === kind);
   return m?.message ?? "";
 }
 
@@ -219,7 +223,7 @@ export function CleanupPanel({
   // other issue of its own
   const row = (x: CleanupSuggestion, inBatch: boolean) => {
     const issues = inBatch
-      ? x.issues.filter((i) => i.kind !== "round_overrun")
+      ? x.issues.filter((i) => i.kind !== batchKind(x.batch ?? ""))
       : x.issues;
     return (
       <tr key={x.activity_id} className="align-top">
@@ -371,12 +375,15 @@ export function CleanupPanel({
                             {[...new Set(e.items.map((x) => x.room))].join(
                               ", ",
                             )}{" "}
-                            · {e.items.length} groups re-timed together
+                            ·{" "}
+                            {batchKind(e.batch) === "desync"
+                              ? "parallel groups, should have started together"
+                              : `${e.items.length} groups re-timed together`}
                           </span>
                           <div>{statusTag(e.items[0])}</div>
                         </td>
                         <td className="px-2 py-2 text-neutral-600 dark:text-neutral-400">
-                          {batchMessage(e.items)}
+                          {batchMessage(e.batch, e.items)}
                         </td>
                         <td className="whitespace-nowrap px-2 py-2 text-right">
                           {actions(e.items, e.batch)}

@@ -36,6 +36,8 @@ function urgency(r: RoomView): "" | "warn" | "urgent" {
     ss?.next_started
   )
     return "urgent";
+  // another stage started the group this one is about to start
+  if (r.parallel_started) return "urgent";
   if (!r.next_up.length) return "";
   const m = minsFromNow(r.next_up[0].scheduled_start);
   if (m > 0 || Math.abs(m) > 720) return "";
@@ -288,6 +290,7 @@ const Card = function Card({
             )}
           </div>
         )}
+        <ParallelWarning r={r} />
         <StageNotes
           compId={compId}
           current={null}
@@ -448,7 +451,8 @@ const Card = function Card({
         ⏳ waiting on {ss.waiting_on.join(", ")} to start this round
       </span>
     );
-  else if (ss?.started_without_us?.length)
+  // the group-level ParallelWarning below says it more precisely
+  else if (ss?.started_without_us?.length && !r.parallel_started)
     sync = (
       <span className="text-amber-600 dark:text-amber-500">
         ⏳ {ss.started_without_us.join(", ")}{" "}
@@ -548,6 +552,7 @@ const Card = function Card({
         </div>
       )}
       <div className="min-h-[1.25em] text-[12.5px]">{sync}</div>
+      <ParallelWarning r={r} />
       <StageNotes
         compId={compId}
         current={r.current}
@@ -595,6 +600,38 @@ const Card = function Card({
     </div>
   );
 };
+
+// A split round's parallel groups must start together: another stage already
+// started the group this one is about to start. Info at first, a warning
+// once it's been long enough that the starts count as non-simultaneous
+// (3 min, same threshold as the post-comp check).
+function ParallelWarning({ r }: { r: RoomView }) {
+  const p = r.parallel_started;
+  const next = r.next_up[0];
+  if (!p || !next) return null;
+  const ago = Math.max(0, minsSince(p.started_at));
+  const late = ago >= 3;
+  const what = next.group_label
+    ? `${next.round_name} ${next.group_label}`
+    : next.name;
+  return (
+    <div
+      role={late ? "alert" : undefined}
+      className={`rounded-md px-2 py-1 text-[12.5px] ${
+        late
+          ? "bg-red-50 font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-400"
+          : "text-amber-700 dark:text-amber-500"
+      }`}
+    >
+      {late ? "⚠ " : "⏱ "}
+      {p.rooms.join(", ")} started {what}{" "}
+      {ago < 1 ? "just now" : `${human(ago)} ago`}
+      {late
+        ? ": parallel groups must start together, start it now"
+        : ", start it together"}
+    </div>
+  );
+}
 
 function DisplayLink({ compId, roomId }: { compId: string; roomId: number }) {
   return (

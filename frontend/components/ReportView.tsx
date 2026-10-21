@@ -10,7 +10,12 @@ import {
   setNote,
 } from "@/lib/api";
 import { deltaLabel, fromDatetimeLocal, toDatetimeLocal } from "@/lib/format";
-import type { CompetitionSession, Report, ReportActivity } from "@/lib/types";
+import type {
+  CompetitionSession,
+  NonSimultaneousStart,
+  Report,
+  ReportActivity,
+} from "@/lib/types";
 
 const deltaCls = {
   late: "text-red-600 dark:text-red-400 font-semibold",
@@ -252,6 +257,8 @@ export function ReportView({ compId }: { compId: string }) {
             </section>
           );
         })}
+
+        <NonSimultaneousStarts slots={rep.non_simultaneous_starts ?? []} />
 
         <details className="mt-2 print:hidden">
           <summary className="cursor-pointer text-sm text-blue-600 dark:text-blue-400">
@@ -582,6 +589,71 @@ function ActivityRows({
             ),
           )}
     </tbody>
+  );
+}
+
+/** Split rounds whose parallel groups started >3 min apart (regulations
+ * want them together), with each stage's start and note: for the delegate
+ * report, so it prints. Correcting a late click with "adjust" drops a slot. */
+function NonSimultaneousStarts({ slots }: { slots: NonSimultaneousStart[] }) {
+  if (slots.length === 0) return null;
+  return (
+    <section className="mb-4 overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900">
+      <h2 className="flex items-baseline justify-between gap-3 border-b border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800">
+        <span>Non-simultaneous starts</span>
+        <span className="text-[12.5px] font-normal text-neutral-500">
+          split rounds whose parallel groups started more than 3 min apart
+        </span>
+      </h2>
+      <div className="overflow-x-auto print:overflow-visible">
+        <table className="w-full min-w-140 border-collapse text-[13px] print:min-w-0">
+          <thead>
+            <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-wide text-neutral-400 dark:border-neutral-800">
+              <Th>Planned</Th>
+              <Th>Round</Th>
+              <Th right>Apart</Th>
+              <Th>Stage starts</Th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
+            {slots.map((sl) => (
+              <tr
+                key={`${sl.round_code}-${sl.day_number}-${sl.scheduled_start_hm}`}
+                className="align-top"
+              >
+                <Td>{`Day ${sl.day_number} · ${sl.scheduled_start_hm}`}</Td>
+                <Td>{sl.round_name}</Td>
+                <Td right>
+                  <span className="font-semibold text-red-600 dark:text-red-400">
+                    {sl.spread_min}m
+                  </span>
+                </Td>
+                <td className="px-3 py-1.5 print:px-1.5 print:py-0.5">
+                  {sl.stages.map((st) => (
+                    <div key={st.activity_id}>
+                      <span className="whitespace-nowrap">
+                        {st.room} {st.actual_start_hm}
+                        {st.after_first_min > 0 && (
+                          <span className="text-neutral-500">
+                            {" "}
+                            (+{st.after_first_min}m)
+                          </span>
+                        )}
+                      </span>
+                      {st.note && (
+                        <span className="ml-1.5 italic text-neutral-600 dark:text-neutral-400">
+                          ↳ {st.note}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
