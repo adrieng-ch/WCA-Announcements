@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useState } from "react";
+import { AppBar } from "@/components/AppBar";
 import { CleanupPanel } from "@/components/CleanupPanel";
+import { NON_SIMULTANEOUS_ID, WrapUp } from "@/components/WrapUp";
 import {
   adjustTimes,
   getCompetitionSession,
@@ -99,86 +101,90 @@ export function ReportView({ compId }: { compId: string }) {
 
   return (
     <div>
-      <header className="flex flex-wrap items-baseline gap-3 border-b border-neutral-300 bg-white px-5 py-3.5 dark:border-neutral-700 dark:bg-neutral-900">
+      <AppBar
+        compId={compId}
+        title={rep.competition_name}
+        page="report"
+        actions={
+          <>
+            <span
+              role="group"
+              aria-label="detail level"
+              className="inline-flex overflow-hidden rounded-lg border border-neutral-300 text-sm dark:border-neutral-700"
+            >
+              {(["rounds", "groups"] as const).map((v) => (
+                <button
+                  key={v}
+                  onClick={() => setView(v)}
+                  aria-pressed={view === v}
+                  className={`px-2.5 py-1.5 ${view === v ? "bg-blue-600 text-white" : "text-blue-600 dark:text-blue-400"}`}
+                  title={
+                    v === "rounds"
+                      ? "one line per round on each stage; expand one to see its groups"
+                      : "every group on its own line"
+                  }
+                >
+                  {v === "rounds" ? "Rounds" : "Groups"}
+                </button>
+              ))}
+            </span>
+            <button
+              onClick={() => window.print()}
+              className="rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
+            >
+              Print / PDF
+            </button>
+            <details className="relative">
+              <summary className="cursor-pointer list-none rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400">
+                Download ▾
+              </summary>
+              <div className="absolute right-0 z-20 mt-1 flex w-56 flex-col rounded-lg border border-neutral-300 bg-white py-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
+                {[
+                  [
+                    "report.csv",
+                    "Report (CSV)",
+                    "every activity, planned vs actual",
+                  ],
+                  [
+                    "log.csv",
+                    "Operator log (CSV)",
+                    "every click, adjust and resolve",
+                  ],
+                  [
+                    "wcif.json",
+                    "WCIF (JSON)",
+                    "the raw schedule this was loaded from, for debugging",
+                  ],
+                ].map(([file, label, hint]) => (
+                  <a
+                    key={file}
+                    href={`/api/competitions/${compId}/${file}`}
+                    title={hint}
+                    className="px-3 py-1.5 text-blue-600 hover:bg-neutral-100 dark:text-blue-400 dark:hover:bg-neutral-800"
+                  >
+                    {label}
+                  </a>
+                ))}
+              </div>
+            </details>
+            <span className="flex-1" />
+            <span className="text-[12.5px] text-neutral-500">
+              generated {rep.generated_at.replace("T", " ").replace(/\..*/, "")}{" "}
+              UTC · times in {rep.timezone || "venue tz"}
+            </span>
+          </>
+        }
+      />
+      {/* the bar doesn't print: the PDF gets its own title */}
+      <div className="hidden px-5 pb-2 print:block">
         <h1 className="text-[15px] font-semibold">
-          {rep.competition_name || rep.competition_id || "Competition"}
-          <span className="font-normal text-neutral-500">
-            {" "}
-            · planned vs actual
-          </span>
+          {rep.competition_name || rep.competition_id} · planned vs actual
         </h1>
-        <span className="text-[12.5px] text-neutral-500">
+        <div className="text-[11px]">
           generated {rep.generated_at.replace("T", " ").replace(/\..*/, "")} UTC
           · times in {rep.timezone || "venue tz"}
-        </span>
-        <span className="flex-1" />
-        <span
-          role="group"
-          aria-label="detail level"
-          className="inline-flex overflow-hidden rounded-lg border border-neutral-300 text-sm print:hidden dark:border-neutral-700"
-        >
-          {(["rounds", "groups"] as const).map((v) => (
-            <button
-              key={v}
-              onClick={() => setView(v)}
-              aria-pressed={view === v}
-              className={`px-2.5 py-1.5 ${view === v ? "bg-blue-600 text-white" : "text-blue-600 dark:text-blue-400"}`}
-              title={
-                v === "rounds"
-                  ? "one line per round on each stage; expand one to see its groups"
-                  : "every group on its own line"
-              }
-            >
-              {v === "rounds" ? "Rounds" : "Groups"}
-            </button>
-          ))}
-        </span>
-        <button
-          onClick={() => window.print()}
-          className="print:hidden rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400"
-        >
-          Print / PDF
-        </button>
-        <details className="relative print:hidden">
-          <summary className="cursor-pointer list-none rounded-lg border border-neutral-300 px-2.5 py-1.5 text-sm text-blue-600 dark:border-neutral-700 dark:text-blue-400">
-            Download ▾
-          </summary>
-          <div className="absolute right-0 z-20 mt-1 flex w-56 flex-col rounded-lg border border-neutral-300 bg-white py-1 text-sm shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
-            {[
-              [
-                "report.csv",
-                "Report (CSV)",
-                "every activity, planned vs actual",
-              ],
-              [
-                "log.csv",
-                "Operator log (CSV)",
-                "every click, adjust and resolve",
-              ],
-              [
-                "wcif.json",
-                "WCIF (JSON)",
-                "the raw schedule this was loaded from, for debugging",
-              ],
-            ].map(([file, label, hint]) => (
-              <a
-                key={file}
-                href={`/api/competitions/${compId}/${file}`}
-                title={hint}
-                className="px-3 py-1.5 text-blue-600 hover:bg-neutral-100 dark:text-blue-400 dark:hover:bg-neutral-800"
-              >
-                {label}
-              </a>
-            ))}
-          </div>
-        </details>
-        <Link
-          href={`/${compId}/admin`}
-          className="print:hidden text-sm text-blue-600 dark:text-blue-400"
-        >
-          Console
-        </Link>
-      </header>
+        </div>
+      </div>
 
       <main className="mx-auto max-w-6xl p-5">
         {!rep.complete && (
@@ -196,25 +202,34 @@ export function ReportView({ compId }: { compId: string }) {
           </div>
         )}
 
-        <div className="mb-5 rounded-xl border border-neutral-300 bg-white p-4 print:hidden dark:border-neutral-700 dark:bg-neutral-900">
-          <div className="mb-1.5 flex items-baseline justify-between text-[13px]">
-            <span className="font-semibold">Overall progress</span>
-            <span className="text-neutral-500">
-              {o.ran} / {o.activities} activities run
-              {o.not_run
-                ? ` · ${o.not_run} ${rep.complete ? "skipped" : "not run yet"}`
-                : ""}
-            </span>
+        {rep.complete && canEdit ? (
+          <WrapUp
+            compId={compId}
+            rev={rev}
+            slots={rep.non_simultaneous_starts ?? []}
+            onApplied={load}
+          />
+        ) : (
+          <div className="mb-5 rounded-xl border border-neutral-300 bg-white p-4 print:hidden dark:border-neutral-700 dark:bg-neutral-900">
+            <div className="mb-1.5 flex items-baseline justify-between text-[13px]">
+              <span className="font-semibold">Overall progress</span>
+              <span className="text-neutral-500">
+                {o.ran} / {o.activities} activities run
+                {o.not_run
+                  ? ` · ${o.not_run} ${rep.complete ? "skipped" : "not run yet"}`
+                  : ""}
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800">
+              <div
+                className="h-full bg-blue-500"
+                style={{
+                  width: `${o.activities ? (o.ran / o.activities) * 100 : 0}%`,
+                }}
+              />
+            </div>
           </div>
-          <div className="h-2 overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800">
-            <div
-              className="h-full bg-blue-500"
-              style={{
-                width: `${o.activities ? (o.ran / o.activities) * 100 : 0}%`,
-              }}
-            />
-          </div>
-        </div>
+        )}
 
         {canEdit && <CleanupPanel compId={compId} rev={rev} onApplied={load} />}
 
@@ -277,7 +292,12 @@ export function ReportView({ compId }: { compId: string }) {
           );
         })}
 
-        <NonSimultaneousStarts slots={rep.non_simultaneous_starts ?? []} />
+        <NonSimultaneousStarts
+          slots={rep.non_simultaneous_starts ?? []}
+          compId={compId}
+          canEdit={canEdit}
+          onSaved={load}
+        />
 
         <details className="mt-2 print:hidden">
           <summary className="cursor-pointer text-sm text-blue-600 dark:text-blue-400">
@@ -614,10 +634,23 @@ function ActivityRows({
 /** Split rounds whose parallel groups started >3 min apart (regulations
  * want them together), with each stage's start and note: for the delegate
  * report, so it prints. Correcting a late click with "adjust" drops a slot. */
-function NonSimultaneousStarts({ slots }: { slots: NonSimultaneousStart[] }) {
+function NonSimultaneousStarts({
+  slots,
+  compId,
+  canEdit,
+  onSaved,
+}: {
+  slots: NonSimultaneousStart[];
+  compId: string;
+  canEdit: boolean;
+  onSaved: () => Promise<void> | void;
+}) {
   if (slots.length === 0) return null;
   return (
-    <section className="mb-4 overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900">
+    <section
+      id={NON_SIMULTANEOUS_ID}
+      className="mb-4 scroll-mt-28 overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900"
+    >
       <h2 className="flex items-baseline justify-between gap-3 border-b border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800">
         <span>Non-simultaneous starts</span>
         <span className="text-[12.5px] font-normal text-neutral-500">
@@ -659,11 +692,13 @@ function NonSimultaneousStarts({ slots }: { slots: NonSimultaneousStart[] }) {
                           </span>
                         )}
                       </span>
-                      {st.note && (
-                        <span className="ml-1.5 italic text-neutral-600 dark:text-neutral-400">
-                          ↳ {st.note}
-                        </span>
-                      )}
+                      <InlineNote
+                        compId={compId}
+                        activityId={st.activity_id}
+                        note={st.note}
+                        canEdit={canEdit}
+                        onSaved={onSaved}
+                      />
                     </div>
                   ))}
                 </td>
@@ -673,6 +708,90 @@ function NonSimultaneousStarts({ slots }: { slots: NonSimultaneousStart[] }) {
         </table>
       </div>
     </section>
+  );
+}
+
+/** a note shown after a line, editable in place (the delegate-report notes
+ * on non-simultaneous starts) */
+function InlineNote({
+  compId,
+  activityId,
+  note,
+  canEdit,
+  onSaved,
+}: {
+  compId: string;
+  activityId: number;
+  note: string;
+  canEdit: boolean;
+  onSaved: () => Promise<void> | void;
+}) {
+  const [text, setText] = useState<string | null>(null); // null = not editing
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const save = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await setNote(compId, activityId, text ?? "");
+      setText(null);
+      await onSaved();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (text !== null)
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+        className="mt-1 flex flex-wrap items-center gap-2 print:hidden"
+      >
+        <input
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={500}
+          placeholder="why, e.g. scramblers were late on this stage"
+          className="min-w-0 flex-1 basis-56 rounded border border-neutral-300 bg-white px-1.5 py-0.5 dark:border-neutral-600 dark:bg-neutral-800"
+        />
+        <button
+          type="submit"
+          disabled={busy}
+          className="font-semibold text-blue-600 disabled:opacity-50 dark:text-blue-400"
+        >
+          {busy ? "saving…" : "save"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setText(null)}
+          className="text-neutral-500"
+        >
+          cancel
+        </button>
+        {err && <span className="text-red-600">{err}</span>}
+      </form>
+    );
+  return (
+    <>
+      {note && (
+        <span className="ml-1.5 italic text-neutral-600 dark:text-neutral-400">
+          ↳ {note}
+        </span>
+      )}
+      {canEdit && (
+        <button
+          onClick={() => setText(note)}
+          className="ml-1.5 text-blue-600 print:hidden dark:text-blue-400"
+        >
+          {note ? "edit" : "+ note"}
+        </button>
+      )}
+    </>
   );
 }
 

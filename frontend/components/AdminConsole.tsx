@@ -23,7 +23,14 @@ import {
   startedLateMin,
   toDatetimeLocal,
 } from "@/lib/format";
+import { AppBar } from "@/components/AppBar";
+import { ConsoleSettingsMenu } from "@/components/ConsoleSettingsMenu";
 import { StageNotes } from "@/components/StageNotes";
+import {
+  beep,
+  useConsoleSettings,
+  type ConsoleSettings,
+} from "@/lib/consoleSettings";
 import type { CompetitionSession, RoomView } from "@/lib/types";
 import { FMC_TIMER_MIN, useCountdown } from "@/lib/useCountdown";
 import { useLiveState } from "@/lib/useLiveState";
@@ -59,13 +66,18 @@ const Card = function Card({
   tz,
   cardRef,
   readOnly,
+  settings,
 }: {
   compId: string;
   r: RoomView;
   tz: string;
   cardRef?: (el: HTMLDivElement | null) => void;
   readOnly?: boolean;
+  settings?: Pick<ConsoleSettings, "large" | "compact" | "sound">;
 }) {
+  const compact = !!settings?.compact;
+  // primary buttons: thumb-sized on a tablet in "large" mode
+  const btnSize = settings?.large ? "py-6 text-xl" : "py-3 text-sm sm:py-2.5";
   const [armed, setArmed] = useState(false);
   const [err, setErr] = useState("");
   const [pending, setPending] = useState<
@@ -151,7 +163,9 @@ const Card = function Card({
       setPending(action);
       try {
         await roomAction(compId, r.room_id, action, expected);
+        if (settings?.sound) beep("ok");
       } catch (e) {
+        if (settings?.sound) beep("alert");
         if (
           e instanceof ApiError &&
           e.status === 409 &&
@@ -165,7 +179,7 @@ const Card = function Card({
         setPending(null);
       }
     },
-    [compId, r.room_id, expected],
+    [compId, r.room_id, expected, settings?.sound],
   );
 
   const revertClick = () => {
@@ -196,12 +210,14 @@ const Card = function Card({
         <div className="text-[12.5px] text-neutral-400">
           All {total} activities run.
         </div>
-        <StageNotes
-          compId={compId}
-          current={null}
-          previous={r.previous}
-          readOnly={readOnly}
-        />
+        {!compact && (
+          <StageNotes
+            compId={compId}
+            current={null}
+            previous={r.previous}
+            readOnly={readOnly}
+          />
+        )}
         {!readOnly && r.can_revert && (
           <button
             onClick={revertClick}
@@ -291,17 +307,19 @@ const Card = function Card({
           </div>
         )}
         <ParallelWarning r={r} />
-        <StageNotes
-          compId={compId}
-          current={null}
-          previous={r.previous}
-          readOnly={readOnly}
-        />
+        {!compact && (
+          <StageNotes
+            compId={compId}
+            current={null}
+            previous={r.previous}
+            readOnly={readOnly}
+          />
+        )}
         <button
           data-advance
           onClick={() => void doAction("advance")}
           disabled={readOnly || pending !== null}
-          className="mt-1 w-full rounded-lg bg-blue-600 px-3 py-3 text-sm font-semibold text-white disabled:opacity-40 sm:py-2.5"
+          className={`mt-1 w-full rounded-lg bg-blue-600 px-3 font-semibold text-white disabled:opacity-40 ${btnSize}`}
         >
           {pending === "advance"
             ? "…"
@@ -500,7 +518,7 @@ const Card = function Card({
         />
       </div>
       <Row k="Now">{nowNode}</Row>
-      {r.concurrent_others.length > 0 && (
+      {!compact && r.concurrent_others.length > 0 && (
         <div className="text-[12.5px] italic text-neutral-500">
           also open:{" "}
           {r.concurrent_others
@@ -557,16 +575,18 @@ const Card = function Card({
           {fmtHM(r.next_other.expected_start, tz)}
         </div>
       )}
-      {!r.parallel_started && (
+      {!compact && !r.parallel_started && (
         <div className="min-h-[1.25em] text-[12.5px]">{sync}</div>
       )}
       <ParallelWarning r={r} />
-      <StageNotes
-        compId={compId}
-        current={r.current}
-        previous={r.previous}
-        readOnly={readOnly}
-      />
+      {!compact && (
+        <StageNotes
+          compId={compId}
+          current={r.current}
+          previous={r.previous}
+          readOnly={readOnly}
+        />
+      )}
       <div className="mt-1 flex gap-2">
         <button
           data-advance
@@ -576,7 +596,7 @@ const Card = function Card({
           disabled={
             readOnly || pending !== null || (!r.next_up.length && !endOfDay)
           }
-          className={`flex-1 rounded-lg px-3 py-3 text-sm font-semibold text-white transition-opacity disabled:opacity-40 sm:py-2.5 ${
+          className={`flex-1 rounded-lg px-3 font-semibold text-white transition-opacity disabled:opacity-40 ${btnSize} ${
             endOfDay
               ? "bg-emerald-600"
               : hasBreak
@@ -595,7 +615,7 @@ const Card = function Card({
         <button
           onClick={revertClick}
           disabled={readOnly || pending !== null || !r.can_revert}
-          className={`rounded-lg border px-3 py-3 text-sm font-semibold disabled:opacity-40 sm:py-2.5 ${
+          className={`rounded-lg border px-3 font-semibold disabled:opacity-40 ${btnSize} ${
             armed
               ? "border-red-400 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400"
               : "border-neutral-300 text-neutral-600 dark:border-neutral-600 dark:text-neutral-300"
@@ -699,6 +719,35 @@ export function AdminConsole({ compId }: { compId: string }) {
   } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const cards = useRef<(HTMLDivElement | null)[]>([]);
+  const [settings, updateSettings] = useConsoleSettings(compId);
+  const rooms = state?.rooms ?? [];
+  const visibleRooms = settings.stages
+    ? rooms.filter((r) => settings.stages!.includes(r.room_id))
+    : rooms;
+  const filtered = visibleRooms.length < rooms.length;
+  // every stage has run everything: time to wrap up in the report
+  const allDone =
+    rooms.length > 0 &&
+    rooms.every(
+      (r) => !r.current && r.counts.pending === 0 && r.counts.done > 0,
+    );
+
+  // Sound: alert once per stage+group when another stage started its
+  // parallel group 3+ min ago (the same moment the card turns red). The
+  // console re-renders on its clock tick, so this re-checks as time passes.
+  const alerted = useRef(new Set<string>());
+  useEffect(() => {
+    if (!settings.sound) return;
+    for (const r of visibleRooms) {
+      const p = r.parallel_started;
+      if (!p || minsSince(p.started_at) < 3) continue;
+      const key = `${r.room_id}:${p.started_at}`;
+      if (!alerted.current.has(key)) {
+        alerted.current.add(key);
+        beep("alert");
+      }
+    }
+  });
 
   const doReconcile = useCallback(async () => {
     if (
@@ -816,81 +865,89 @@ export function AdminConsole({ compId }: { compId: string }) {
 
   return (
     <div>
-      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-neutral-300 bg-white px-5 py-3 dark:border-neutral-700 dark:bg-neutral-900">
-        <h1 className="min-w-0 truncate text-[15px] font-semibold">
-          {state?.competition_name ?? state?.competition_id ?? compId}
-          <span className="font-normal text-neutral-500"> · console</span>
-        </h1>
-        <span className="flex-1" />
-        <span className="tabular-nums text-sm text-neutral-500">{clock}</span>
-        {drift && (
-          <span
-            className={`text-xs ${drift.cls}`}
-            title="average start-time drift across stages currently running a round"
-          >
-            {drift.text}
-          </span>
-        )}
-        <span
-          className={`inline-flex items-center gap-1.5 text-xs ${status === "live" ? "text-emerald-600" : "text-amber-600"}`}
-        >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${status === "live" ? "bg-emerald-500" : "animate-pulse bg-amber-500"}`}
-          />
-          {status === "live"
-            ? "live"
-            : status === "connecting"
-              ? "connecting"
-              : "reconnecting"}
-        </span>
-        <nav className="-mx-1 flex basis-full items-center gap-4 overflow-x-auto whitespace-nowrap px-1 sm:basis-auto">
-          {!readOnly && state?.rooms.length ? (
-            <button
-              onClick={() => void doReconcile()}
-              disabled={syncing}
-              className="text-sm text-blue-600 disabled:opacity-50 dark:text-blue-400"
-              title="pull the delegate's latest schedule edits from WCA"
+      <AppBar
+        compId={compId}
+        title={state?.competition_name}
+        page="console"
+        status={
+          <span className="flex items-center gap-3">
+            <span className="tabular-nums text-sm text-neutral-500">
+              {clock}
+            </span>
+            {drift && (
+              <span
+                className={`text-xs ${drift.cls}`}
+                title="average start-time drift across stages currently running a round"
+              >
+                {drift.text}
+              </span>
+            )}
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs ${status === "live" ? "text-emerald-600" : "text-amber-600"}`}
             >
-              {syncing ? "Syncing…" : "Sync schedule"}
-            </button>
-          ) : null}
-          {!readOnly && session?.logged_in ? (
-            <label
-              className="cursor-pointer text-sm text-blue-600 dark:text-blue-400"
-              title="upload a WCIF file to WCA (replaces the competition's WCIF there)"
-            >
-              Upload WCIF
-              <input
-                type="file"
-                accept=".json,application/json"
-                className="hidden"
-                disabled={syncing}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (f) void doPushWCIF(f);
-                }}
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${status === "live" ? "bg-emerald-500" : "animate-pulse bg-amber-500"}`}
               />
-            </label>
-          ) : null}
-          <Link
-            href={`/${compId}/report`}
-            className="text-sm text-blue-600 dark:text-blue-400"
-          >
-            Report
-          </Link>
-          <a
-            href={`/api/competitions/${compId}/wcif.json`}
-            className="text-sm text-blue-600 dark:text-blue-400"
-            title="the raw WCIF this competition was last loaded from, for debugging"
-          >
-            WCIF
-          </a>
-          <Link href="/" className="text-sm text-blue-600 dark:text-blue-400">
-            Change competition
-          </Link>
-        </nav>
-      </header>
+              {status === "live"
+                ? "live"
+                : status === "connecting"
+                  ? "connecting"
+                  : "reconnecting"}
+            </span>
+          </span>
+        }
+        actions={
+          <>
+            {!readOnly && state?.rooms.length ? (
+              <button
+                onClick={() => void doReconcile()}
+                disabled={syncing}
+                className="text-blue-600 disabled:opacity-50 dark:text-blue-400"
+                title="pull the delegate's latest schedule edits from WCA"
+              >
+                {syncing ? "Syncing…" : "Sync schedule"}
+              </button>
+            ) : null}
+            {!readOnly && session?.logged_in ? (
+              <label
+                className="cursor-pointer text-blue-600 dark:text-blue-400"
+                title="upload a WCIF file to WCA (replaces the competition's WCIF there)"
+              >
+                Upload WCIF
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  disabled={syncing}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void doPushWCIF(f);
+                  }}
+                />
+              </label>
+            ) : null}
+            <a
+              href={`/api/competitions/${compId}/wcif.json`}
+              className="text-blue-600 dark:text-blue-400"
+              title="the raw WCIF this competition was last loaded from, for debugging"
+            >
+              Download WCIF
+            </a>
+            <span className="flex-1" />
+            {filtered && (
+              <span className="text-neutral-500">
+                {visibleRooms.length} of {rooms.length} stages
+              </span>
+            )}
+            <ConsoleSettingsMenu
+              settings={settings}
+              update={updateSettings}
+              rooms={rooms}
+            />
+          </>
+        }
+      />
 
       {syncMsg && (
         <div
@@ -926,7 +983,22 @@ export function AdminConsole({ compId }: { compId: string }) {
         </div>
       )}
 
-      {(state?.rooms?.length ?? 0) > 1 && (
+      {allDone && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-emerald-100 px-5 py-2.5 text-[13px] text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
+          <span>
+            ✓ Every stage has finished. Time to wrap up: check the recorded
+            times and make the report.
+          </span>
+          <Link
+            href={`/${compId}/report`}
+            className="shrink-0 rounded-md bg-emerald-700 px-3 py-1 font-semibold text-white"
+          >
+            Wrap up in the report →
+          </Link>
+        </div>
+      )}
+
+      {visibleRooms.length > 1 && !settings.compact && (
         <p className="hidden px-5 pt-3 text-[11.5px] text-neutral-400 sm:block">
           Tip: press{" "}
           <kbd className="rounded border border-neutral-300 px-1 dark:border-neutral-600">
@@ -956,13 +1028,14 @@ export function AdminConsole({ compId }: { compId: string }) {
             </Link>
           </div>
         )}
-        {state?.rooms.map((r, i) => (
+        {visibleRooms.map((r, i) => (
           <Card
             key={r.room_id}
             compId={compId}
             r={r}
             tz={tz}
             readOnly={readOnly}
+            settings={settings}
             cardRef={(el) => (cards.current[i] = el)}
           />
         ))}

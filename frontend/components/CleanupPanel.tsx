@@ -8,6 +8,7 @@ import {
   unresolveCleanup,
 } from "@/lib/api";
 import type { Cleanup, CleanupSuggestion } from "@/lib/types";
+import { CLEANUP_ID } from "@/components/WrapUp";
 
 // Post-competition review: recorded times that can't be what really happened
 // (forgot to advance, advanced early, left running over lunch...) with a
@@ -272,9 +273,10 @@ export function CleanupPanel({
 
   return (
     <details
+      id={CLEANUP_ID}
       open={open ?? review.length > 0}
       onToggle={(e) => setOpen(e.currentTarget.open)}
-      className="mb-5 rounded-xl border border-neutral-300 bg-white print:hidden dark:border-neutral-700 dark:bg-neutral-900"
+      className="mb-5 scroll-mt-28 rounded-xl border border-neutral-300 bg-white print:hidden dark:border-neutral-700 dark:bg-neutral-900"
     >
       <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">
         Data cleanup

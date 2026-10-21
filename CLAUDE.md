@@ -77,7 +77,17 @@ id, created lazily; each competition's subscribers are independent.
 
 Frontend routing is path-based: `/[compId]/...` (console, `/display/
 [roomId]`, `/admin`, `/report`), so TVs and consoles in different halls can
-each pin a URL to their own competition. `/` is the competition picker/home
+each pin a URL to their own competition. Every competition page except the TV
+display shares `components/AppBar.tsx` (breadcrumb, Stages / Console /
+Report tabs, sign-in state; page controls go in its `actions` row, which
+wraps rather than scrolls so dropdowns aren't clipped). The console's
+"This device" menu (`ConsoleSettingsMenu`, `lib/consoleSettings.ts`) keeps
+per-device preferences in localStorage only: stages shown on this device
+(per competition), large buttons, compact cards, sound (WebAudio tones on
+own clicks + an alert when a parallel group waits 3+ min). Once every
+round has run, the console shows a "wrap up" banner and the report swaps
+its progress bar for `WrapUp`, a checklist: apply fixes, review the rest,
+note non-simultaneous starts (editable in place), print. `/` is the competition picker/home
 (`components/SetupPanel.tsx`): lists local competitions and searches WCA to
 load a new one. There is no more top-level `/setup`, `/admin`, `/display`,
 or `/report` route.
