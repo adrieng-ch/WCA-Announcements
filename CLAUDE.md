@@ -321,7 +321,16 @@ the round merge into it.
 The report has a **Rounds / Groups** switch (`ReportView`, frontend
 only): "rounds" folds each stage's groups of a round into one line (first
 group start → last group end, so piled-up group delays wash out),
-expandable per round. The log matches on
+expandable per round. A second switch, **Table / Timeline**, swaps the
+per-stage tables for `components/Timeline.tsx` (also frontend only, drawn
+from the same report data, no chart library): one day at a time, one lane
+per stage, planned outline over actual bar coloured by start delay
+(≤5 / ≤15 / more), breaks hatched (derived copies faded), red bands where a
+`non_simultaneous_starts` slot's stages started apart, a "now" line while
+the competition runs. Rounds/Groups applies to it too (shared
+`linesOf` in `lib/reportLines.ts`). Clicking a block opens its lines below
+in the same `ActivityTable` (adjust / note). Printing it prints every day,
+one per page. The log matches on
 `activity_id`, not code (lunch has the same code every day).
 
 **Breaks are venue-wide but stored in one room** (`breaks.go`): the WCIF

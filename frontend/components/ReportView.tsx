@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { AppBar } from "@/components/AppBar";
 import { CleanupPanel } from "@/components/CleanupPanel";
+import { Timeline } from "@/components/Timeline";
 import { NON_SIMULTANEOUS_ID, WrapUp } from "@/components/WrapUp";
 import {
   adjustTimes,
@@ -12,6 +13,7 @@ import {
   setNote,
 } from "@/lib/api";
 import { deltaLabel, fromDatetimeLocal, toDatetimeLocal } from "@/lib/format";
+import { linesOf, minsBetween, pick, round1 } from "@/lib/reportLines";
 import type {
   CompetitionSession,
   NonSimultaneousStart,
@@ -51,6 +53,7 @@ export function ReportView({ compId }: { compId: string }) {
   // bumped on every reload so the cleanup panel re-checks after a manual adjust
   const [rev, setRev] = useState(0);
   const [view, setView] = useState<View>("rounds");
+  const [layout, setLayout] = useState<"table" | "timeline">("table");
 
   const load = useCallback(async () => {
     try {
@@ -107,6 +110,27 @@ export function ReportView({ compId }: { compId: string }) {
         page="report"
         actions={
           <>
+            <span
+              role="group"
+              aria-label="layout"
+              className="inline-flex overflow-hidden rounded-lg border border-neutral-300 text-sm dark:border-neutral-700"
+            >
+              {(["table", "timeline"] as const).map((v) => (
+                <button
+                  key={v}
+                  onClick={() => setLayout(v)}
+                  aria-pressed={layout === v}
+                  className={`px-2.5 py-1.5 ${layout === v ? "bg-blue-600 text-white" : "text-blue-600 dark:text-blue-400"}`}
+                  title={
+                    v === "table"
+                      ? "planned vs actual, line by line, one stage per section"
+                      : "every stage side by side on a time axis, one day at a time"
+                  }
+                >
+                  {v === "table" ? "Table" : "Timeline"}
+                </button>
+              ))}
+            </span>
             <span
               role="group"
               aria-label="detail level"
@@ -202,6 +226,26 @@ export function ReportView({ compId }: { compId: string }) {
           </div>
         )}
 
+        {layout === "timeline" && (
+          <Timeline
+            rooms={rooms.map((r) => r.room)}
+            activities={activities}
+            slots={rep.non_simultaneous_starts ?? []}
+            tz={rep.timezone}
+            live={!rep.complete}
+            view={view}
+            detail={(acts) => (
+              <ActivityTable
+                compId={compId}
+                activities={acts}
+                canEdit={canEdit}
+                onSaved={load}
+                view="groups"
+              />
+            )}
+          />
+        )}
+
         {rep.complete && canEdit ? (
           <WrapUp
             compId={compId}
@@ -233,64 +277,43 @@ export function ReportView({ compId }: { compId: string }) {
 
         {canEdit && <CleanupPanel compId={compId} rev={rev} onApplied={load} />}
 
-        {rooms.map((rm) => {
-          const sd = rm.start_delta;
-          const meta = [
-            `ran ${rm.ran}/${rm.activities}`,
-            sd ? `mean start ${deltaLabel(sd.mean_min).text}` : "",
-            sd ? `worst ${deltaLabel(sd.max_min).text}` : "",
-            // the whole-stage comparison only means something once it's done
-            rm.ran === rm.activities &&
-            rm.actual_window_min != null &&
-            rm.planned_window_min != null
-              ? `ran ${deltaLabel(rm.actual_window_min - rm.planned_window_min).text} vs plan`
-              : "",
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <section
-              key={rm.room}
-              className="mb-4 overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900"
-            >
-              <h2 className="flex items-baseline justify-between gap-3 border-b border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800">
-                <span>{rm.room}</span>
-                <span className="text-[12.5px] font-normal text-neutral-500">
-                  {meta}
-                </span>
-              </h2>
-              <div className="overflow-x-auto print:overflow-visible">
-                <table className="w-full min-w-140 border-collapse text-[13px] print:min-w-0">
-                  <thead>
-                    <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-wide text-neutral-400 dark:border-neutral-800">
-                      <Th>Activity</Th>
-                      <Th>Planned start</Th>
-                      <Th>Actual start</Th>
-                      <Th right>Δ start</Th>
-                      <Th right cls="print:hidden">
-                        Plan dur
-                      </Th>
-                      <Th right cls="print:hidden">
-                        Actual dur
-                      </Th>
-                      <Th right>Δ dur</Th>
-                      <Th>Planned end</Th>
-                      <Th>Actual end</Th>
-                      <Th right>Δ end</Th>
-                    </tr>
-                  </thead>
-                  <ActivityRows
-                    compId={compId}
-                    activities={byRoom.get(rm.room) ?? []}
-                    canEdit={canEdit}
-                    onSaved={load}
-                    view={view}
-                  />
-                </table>
-              </div>
-            </section>
-          );
-        })}
+        {layout === "table" &&
+          rooms.map((rm) => {
+            const sd = rm.start_delta;
+            const meta = [
+              `ran ${rm.ran}/${rm.activities}`,
+              sd ? `mean start ${deltaLabel(sd.mean_min).text}` : "",
+              sd ? `worst ${deltaLabel(sd.max_min).text}` : "",
+              // the whole-stage comparison only means something once it's done
+              rm.ran === rm.activities &&
+              rm.actual_window_min != null &&
+              rm.planned_window_min != null
+                ? `ran ${deltaLabel(rm.actual_window_min - rm.planned_window_min).text} vs plan`
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <section
+                key={rm.room}
+                className="mb-4 overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900"
+              >
+                <h2 className="flex items-baseline justify-between gap-3 border-b border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800">
+                  <span>{rm.room}</span>
+                  <span className="text-[12.5px] font-normal text-neutral-500">
+                    {meta}
+                  </span>
+                </h2>
+                <ActivityTable
+                  compId={compId}
+                  activities={byRoom.get(rm.room) ?? []}
+                  canEdit={canEdit}
+                  onSaved={load}
+                  view={view}
+                />
+              </section>
+            );
+          })}
 
         <NonSimultaneousStarts
           slots={rep.non_simultaneous_starts ?? []}
@@ -331,6 +354,54 @@ export function ReportView({ compId }: { compId: string }) {
           </section>
         </details>
       </main>
+    </div>
+  );
+}
+
+/** planned vs actual, one line per activity (or folded round), with
+ * adjust and note editors: a stage's section, or a timeline block's lines */
+function ActivityTable({
+  compId,
+  activities,
+  canEdit,
+  onSaved,
+  view,
+}: {
+  compId: string;
+  activities: ReportActivity[];
+  canEdit: boolean;
+  onSaved: () => Promise<void> | void;
+  view: View;
+}) {
+  return (
+    <div className="overflow-x-auto print:overflow-visible">
+      <table className="w-full min-w-140 border-collapse text-[13px] print:min-w-0">
+        <thead>
+          <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-wide text-neutral-400 dark:border-neutral-800">
+            <Th>Activity</Th>
+            <Th>Planned start</Th>
+            <Th>Actual start</Th>
+            <Th right>Δ start</Th>
+            <Th right cls="print:hidden">
+              Plan dur
+            </Th>
+            <Th right cls="print:hidden">
+              Actual dur
+            </Th>
+            <Th right>Δ dur</Th>
+            <Th>Planned end</Th>
+            <Th>Actual end</Th>
+            <Th right>Δ end</Th>
+          </tr>
+        </thead>
+        <ActivityRows
+          compId={compId}
+          activities={activities}
+          canEdit={canEdit}
+          onSaved={onSaved}
+          view={view}
+        />
+      </table>
     </div>
   );
 }
@@ -796,52 +867,6 @@ function InlineNote({
 }
 
 type View = "rounds" | "groups";
-
-type Line = { a: ReportActivity } | { key: string; groups: ReportActivity[] };
-
-/** a stage's rows with each round's groups folded into one line, placed
- * where its first group was; rounds without groups and logistics as-is */
-function linesOf(rows: ReportActivity[]): Line[] {
-  const out: Line[] = [];
-  const byRound = new Map<string, ReportActivity[]>();
-  for (const a of rows) {
-    if (a.group_number == null || !a.round_code || a.derived) {
-      out.push({ a });
-      continue;
-    }
-    let groups = byRound.get(a.round_code);
-    if (!groups) {
-      groups = [];
-      byRound.set(a.round_code, groups);
-      out.push({ key: `round:${a.round_code}`, groups });
-    }
-    groups.push(a);
-  }
-  // a single group isn't worth folding
-  return out.map((l) =>
-    "groups" in l && l.groups.length === 1 ? { a: l.groups[0] } : l,
-  );
-}
-
-const ms = (iso: string) => new Date(iso).getTime();
-const round1 = (v: number) => Math.round(v * 10) / 10;
-/** minutes b-a, like the backend's deltas (positive = late / longer) */
-const minsBetween = (a: string, b: string) => round1((ms(b) - ms(a)) / 60000);
-
-function pick(
-  groups: ReportActivity[],
-  get: (a: ReportActivity) => string | null,
-  latest: boolean,
-): ReportActivity | null {
-  let best: ReportActivity | null = null;
-  for (const g of groups) {
-    const v = get(g);
-    if (!v) continue;
-    const b = best && get(best);
-    if (!b || (latest ? ms(v) > ms(b) : ms(v) < ms(b))) best = g;
-  }
-  return best;
-}
 
 /** One stage's whole round: first group's start to last group's end, so a
  * delay piled onto one group (or late group-to-group clicks) washes out. */
