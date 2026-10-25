@@ -45,7 +45,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: apps-web
-          image: ghcr.io/epfl-ai-team/wca-frontend:latest
+          image: ghcr.io/link1183/wca-frontend:latest
           imagePullPolicy: Always
           envFrom:
             - configMapRef:

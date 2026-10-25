@@ -10,9 +10,9 @@ permissions:
   packages: write
 
 env:
-  ORG: epfl-ai-team
-  WEB_IMAGE: ghcr.io/epfl-ai-team/wca-frontend
-  BACKEND_IMAGE: ghcr.io/epfl-ai-team/wca-backend
+  ORG: link1183
+  WEB_IMAGE: ghcr.io/link1183/wca-frontend
+  BACKEND_IMAGE: ghcr.io/link1183/wca-backend
 
 jobs:
   build-backend:

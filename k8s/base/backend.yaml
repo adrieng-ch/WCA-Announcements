@@ -13,10 +13,10 @@ metadata:
 data:
   ADDR: ":8080"
   PUBLIC_URL: http://apps-backend:8080
-  WEB_URL: https://wca.epflaiteam.ch
+  WEB_URL: https://wca.adrieng.ch
   WCA_ORIGIN: https://www.worldcubeassociation.org
   WCA_SCOPE: "public manage_competitions"
-  WCA_REDIRECT_URI: https://wca.epflaiteam.ch/oauth/callback
+  WCA_REDIRECT_URI: https://wca.adrieng.ch/oauth/callback
   WCIF_CACHE_DIR: /cache
   LOG_LEVEL: info
   LOG_FORMAT: json
@@ -56,7 +56,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: apps-backend
-          image: ghcr.io/epfl-ai-team/wca-backend:latest
+          image: ghcr.io/link1183/wca-backend:latest
           imagePullPolicy: Always
           envFrom:
             - configMapRef:

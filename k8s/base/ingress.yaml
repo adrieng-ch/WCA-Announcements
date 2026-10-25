@@ -7,7 +7,7 @@ metadata:
     kubernetes.io/ingress.class: nginx
 spec:
   rules:
-    - host: wca.epflaiteam.ch
+    - host: wca.adrieng.ch
       http:
         paths:
           - path: /
