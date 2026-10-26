@@ -3,9 +3,9 @@ kind: Ingress
 metadata:
   name: apps-web-ingress
   namespace: wca
-  annotations:
-    kubernetes.io/ingress.class: nginx
 spec:
+  # k3s's bundled Traefik; the cloudflared wildcard route sends *.adrieng.ch here.
+  ingressClassName: traefik
   rules:
     - host: wca.adrieng.ch
       http:

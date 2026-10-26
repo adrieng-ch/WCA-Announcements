@@ -20,7 +20,6 @@ metadata:
   name: apps-web
   namespace: wca
 spec:
-  replicas: 1
   selector:
     matchLabels:
       app: apps-web
@@ -115,12 +114,13 @@ spec:
     - Ingress
   ingress:
     - from:
+        # k3s's bundled Traefik (all public traffic arrives through it, via cloudflared)
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
-        - namespaceSelector:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
             matchLabels:
-              kubernetes.io/metadata.name: infra
+              app.kubernetes.io/name: traefik
       ports:
         - protocol: TCP
           port: 3000
