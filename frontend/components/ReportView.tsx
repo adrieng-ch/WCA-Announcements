@@ -296,7 +296,7 @@ export function ReportView({ compId }: { compId: string }) {
             return (
               <section
                 key={rm.room}
-                className="mb-4 overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900"
+                className="print-sheet mb-4 overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900"
               >
                 <h2 className="flex items-baseline justify-between gap-3 border-b border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800">
                   <span>{rm.room}</span>
@@ -720,7 +720,7 @@ function NonSimultaneousStarts({
   return (
     <section
       id={NON_SIMULTANEOUS_ID}
-      className="mb-4 scroll-mt-28 overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900"
+      className="print-sheet mb-4 scroll-mt-28 overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900"
     >
       <h2 className="flex items-baseline justify-between gap-3 border-b border-neutral-200 px-4 py-3 text-sm font-semibold dark:border-neutral-800">
         <span>Non-simultaneous starts</span>

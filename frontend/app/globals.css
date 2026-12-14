@@ -50,8 +50,11 @@ body {
   }
   /* One room (stage) per page -- each room's page(s) can be handed to that
      stage's staff on their own. A room whose table is too long for one page
-     still spills onto the next rather than being clipped or squeezed. */
-  main > section + section {
+     still spills onto the next rather than being clipped or squeezed.
+     Only sections that actually print carry .print-sheet: matching every
+     main > section counted the print:hidden WrapUp / cleanup panels, so the
+     first stage was pushed onto page 2 for signed-in delegates. */
+  main > .print-sheet ~ .print-sheet {
     break-before: page;
   }
   tr {

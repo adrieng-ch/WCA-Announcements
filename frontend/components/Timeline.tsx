@@ -179,7 +179,7 @@ export function Timeline({
   if (days.length === 0) return null;
 
   return (
-    <section className="mb-4 rounded-xl border border-neutral-300 bg-white [print-color-adjust:exact] dark:border-neutral-700 dark:bg-neutral-900 print:border-0">
+    <section className="print-sheet mb-4 rounded-xl border border-neutral-300 bg-white [print-color-adjust:exact] dark:border-neutral-700 dark:bg-neutral-900 print:border-0">
       <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 px-4 py-2.5 print:hidden dark:border-neutral-800">
         <span className="mr-1 text-sm font-semibold">Timeline</span>
         {days.map((d) => (
