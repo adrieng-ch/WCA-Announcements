@@ -6,6 +6,11 @@
   "postUpdateOptions": ["gomodTidy"],
   "packageRules": [
     {
+      "description": "npm packages only once a day old, the same rule pnpm enforces (it refuses newer ones in the lockfile); also a guard against hijacked releases",
+      "matchDatasources": ["npm"],
+      "minimumReleaseAge": "1 day"
+    },
+    {
       "description": "Minor, patch and digest updates merge themselves once the PR checks pass; majors wait for a review",
       "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
       "automerge": true,
