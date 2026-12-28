@@ -141,7 +141,7 @@ Rationale: the gate added friction for a benefit that mostly guards a
 schedule _data_ problem, better caught once at ingestion.
 
 **Consequence:** simultaneous-start compliance is on the human operators
-(press both stages' buttons together). It is *surfaced*, never enforced
+(press both stages' buttons together). It is _surfaced_, never enforced
 (`engine/simultaneous.go`; parallel = same `round_code` + same scheduled
 start on different rooms, so a round the schedule staggers never pairs):
 live, `RoomView.parallel_started` tells a console another stage already
@@ -150,7 +150,7 @@ started the group it's about to start (amber, red + card urgent after
 `desyncThreshold` (3 min) apart are a review-only `desync` cleanup batch
 (`slot:<code>:<unix>`: adjust the late click, or resolve with a note) and
 the report's `non_simultaneous_starts` section (recorded times + notes,
-printed, for the delegate report). Only each stage's *first* start in a
+printed, for the delegate report). Only each stage's _first_ start in a
 slot counts: a stage may have several groups scheduled at the same time. To bring the gate back, change
 `engine.Advance` only: the sync-group data (`wcif.BuildSyncGroups`) already
 exists and wouldn't change.
@@ -307,7 +307,7 @@ the two in the log wins.
 stage ran ≥15 min over and ≥3× the other groups' typical overrun, with
 contiguous group clicks, no note and no adjust on that last group: the
 delay may be late group-to-group clicks piled onto it. The stage's outer
-span is kept and the inner boundaries move onto an *independent* parallel
+span is kept and the inner boundaries move onto an _independent_ parallel
 stage's group starts if one aligns, else proportional to planned lengths.
 A stage whose clicks are within 10 s of ours is a **mirror** (one operator
 driving both, as at SwissNationals): no evidence either way, smoothed with
