@@ -80,7 +80,7 @@ type RoomSummary struct {
 	DurationDelta         *Stats   `json:"duration_delta"`
 }
 
-// NonSimultaneousStart: a split round's parallel groups whose recorded
+// NonSimultaneousStart is a split round's parallel groups whose recorded
 // starts are more than desyncThreshold apart -- for the delegate report.
 // From the recorded times as they stand (correct a late click with adjust
 // and it drops off); notes say why.
@@ -257,7 +257,7 @@ func ScheduleReport(ctx context.Context, s store.Store, compID string, at time.T
 		}
 		c := f.Activity
 		c.RoomID, c.RoomName, c.Status = f.RoomID, f.RoomName, "done"
-		c.ActualStart, c.ActualEnd = tp(f.Start), tp(f.End)
+		c.ActualStart, c.ActualEnd = new(f.Start), new(f.End)
 		all = append(all, reportRow{Activity: c, derived: true})
 	}
 	sort.SliceStable(all, func(i, j int) bool { // AllActivities' order

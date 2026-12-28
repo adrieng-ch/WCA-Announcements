@@ -36,7 +36,7 @@ func (s *Server) Shutdown() { s.hubs.closeAll() }
 
 func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.RealIP)
+	r.Use(middleware.ClientIPFromRemoteAddr) // the Go API is private behind the Next proxy, which forwards no XFF
 	r.Use(middleware.Recoverer)
 	r.Use(requestLog)
 	if len(s.cfg.CORSOrigins) > 0 {

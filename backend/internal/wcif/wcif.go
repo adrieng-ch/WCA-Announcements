@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -248,12 +249,9 @@ func Load(r io.Reader) (*Ingested, error) {
 		if p.WcaUserID == 0 || seenOp[p.WcaUserID] {
 			continue
 		}
-		for _, role := range p.Roles {
-			if isOperatorRole(role) {
-				seenOp[p.WcaUserID] = true
-				ing.OperatorWCAUserIDs = append(ing.OperatorWCAUserIDs, p.WcaUserID)
-				break
-			}
+		if slices.ContainsFunc(p.Roles, isOperatorRole) {
+			seenOp[p.WcaUserID] = true
+			ing.OperatorWCAUserIDs = append(ing.OperatorWCAUserIDs, p.WcaUserID)
 		}
 	}
 

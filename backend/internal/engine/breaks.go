@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"slices"
 	"sort"
 	"time"
 
@@ -49,7 +50,7 @@ func breakFills(rows []store.Activity, dayOf func(time.Time) int) []breakFill {
 		var resume *time.Time
 		for _, a := range rows {
 			if ran(a) && !a.ScheduledStart.Before(b.ScheduledEnd) && (resume == nil || a.ScheduledStart.Before(*resume)) {
-				resume = tp(a.ScheduledStart)
+				resume = new(a.ScheduledStart)
 			}
 		}
 		if resume == nil {
@@ -75,7 +76,7 @@ func breakFills(rows []store.Activity, dayOf func(time.Time) int) []breakFill {
 			}
 			if !a.ScheduledStart.Before(b.ScheduledEnd) {
 				if sp.first == nil || a.ScheduledStart.Before(*sp.first) {
-					sp.first = tp(a.ScheduledStart)
+					sp.first = new(a.ScheduledStart)
 				}
 				if sp.hi == nil || a.ActualStart.Before(*sp.hi) {
 					sp.hi = a.ActualStart
@@ -101,7 +102,7 @@ func breakFills(rows []store.Activity, dayOf func(time.Time) int) []breakFill {
 		for id := range spans {
 			roomIDs = append(roomIDs, id)
 		}
-		sort.Slice(roomIDs, func(i, j int) bool { return roomIDs[i] < roomIDs[j] })
+		slices.Sort(roomIDs)
 		for _, id := range roomIDs {
 			sp := spans[id]
 			if sp.lo == nil || sp.hi == nil || !sp.first.Equal(*resume) || !sp.hi.After(*sp.lo) {

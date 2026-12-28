@@ -35,12 +35,12 @@ func (s *signer) seal(payload []byte) string {
 }
 
 func (s *signer) open(tok string) ([]byte, bool) {
-	dot := strings.IndexByte(tok, '.')
-	if dot < 0 {
+	before, after, ok := strings.Cut(tok, ".")
+	if !ok {
 		return nil, false
 	}
-	payload, err1 := b64.DecodeString(tok[:dot])
-	sig, err2 := b64.DecodeString(tok[dot+1:])
+	payload, err1 := b64.DecodeString(before)
+	sig, err2 := b64.DecodeString(after)
 	if err1 != nil || err2 != nil {
 		return nil, false
 	}

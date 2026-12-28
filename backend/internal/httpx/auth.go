@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -137,12 +138,7 @@ func (s *Server) isDelegate(sess *sessionData, delegateIDs []int64) bool {
 	if len(delegateIDs) == 0 {
 		return true
 	}
-	for _, id := range delegateIDs {
-		if id == sess.User.ID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(delegateIDs, sess.User.ID)
 }
 
 // isOperator reports whether the session may run operator controls for the

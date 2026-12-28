@@ -388,7 +388,7 @@ func splitRound(t *testing.T, redLast, blueLast, blueOffset time.Duration) *fake
 		if room == 2 {
 			at = base.Add(blueOffset)
 		}
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			g := int32(2*i + int(room))
 			d := 20 * time.Minute
 			if i == 2 {

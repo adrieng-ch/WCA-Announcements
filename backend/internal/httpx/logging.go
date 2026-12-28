@@ -33,7 +33,7 @@ func requestLog(next http.Handler) http.Handler {
 			slog.Int("status", ww.Status()),
 			slog.Int("bytes", ww.BytesWritten()),
 			slog.Duration("dur", time.Since(start).Round(time.Millisecond)),
-			slog.String("ip", r.RemoteAddr),
+			slog.String("ip", middleware.GetClientIP(r.Context())),
 		)
 	})
 }

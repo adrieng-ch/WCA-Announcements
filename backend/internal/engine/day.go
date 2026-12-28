@@ -43,24 +43,6 @@ func sameLocalDate(a, b time.Time, loc *time.Location) bool {
 	return ay == by && am == bm && ad == bd
 }
 
-// dayNumberOf is the 1-based competition day (venue-local calendar date) `t`
-// falls on, using the same numbering the end-of-competition report uses.
-func dayNumberOf(ctx context.Context, s store.Store, compID string, t time.Time) (int, error) {
-	comp, err := s.GetCompetition(ctx, compID)
-	if err != nil {
-		return 0, err
-	}
-	rows, err := s.AllActivities(ctx, compID)
-	if err != nil {
-		return 0, err
-	}
-	tz := ""
-	if comp != nil {
-		tz = comp.Timezone
-	}
-	return dayIndexer(rows, loadLoc(tz))(t), nil
-}
-
 // autoEndDayIfLast marks the room's day ended the moment `closed` (the
 // activity Finish just closed out) is the last round scheduled for its
 // calendar day -- i.e. NextPending is empty or falls on a different day.

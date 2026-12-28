@@ -11,9 +11,8 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
-	"time"
+	"time" // Embed the zoneinfo DB so time.LoadLocation("Europe/Zurich") works even
 
-	// Embed the zoneinfo DB so time.LoadLocation("Europe/Zurich") works even
 	// on a minimal container (no system tzdata) -- otherwise every local time
 	// in the report and displays silently falls back to UTC.
 	_ "time/tzdata"

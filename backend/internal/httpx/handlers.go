@@ -536,7 +536,8 @@ func (s *Server) handleUnresolveCleanup(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) cleanupAction(w http.ResponseWriter, r *http.Request, what string,
-	fn func(context.Context, store.Store, string, int64) error) {
+	fn func(context.Context, store.Store, string, int64) error,
+) {
 	compID := chi.URLParam(r, "compID")
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {

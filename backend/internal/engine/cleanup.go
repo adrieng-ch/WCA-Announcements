@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"wcaannounce/internal/store"
@@ -97,8 +99,6 @@ func (w *cw) note(kind, format string, args ...any) {
 	w.issues = append(w.issues, CleanupIssue{Kind: kind, Message: fmt.Sprintf(format, args...)})
 }
 
-func tp(t time.Time) *time.Time { return &t }
-
 // sameInstant: two clicks recorded by the same action (Advance closes one
 // item and opens the next with one timestamp; a manual adjust may differ by
 // sub-second rounding).
@@ -153,10 +153,10 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 	for i, a := range rows {
 		w := &cw{a: a, origStart: a.ActualStart, origEnd: a.ActualEnd}
 		if a.ActualStart != nil {
-			w.start = tp(*a.ActualStart)
+			w.start = new(*a.ActualStart)
 		}
 		if a.ActualEnd != nil {
-			w.end = tp(*a.ActualEnd)
+			w.end = new(*a.ActualEnd)
 		}
 		ws[i] = w
 	}
@@ -206,7 +206,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		if gap := p.end.Sub(*w.start); gap > 0 {
 			p.note("overlap", "ended %s after the next item (%s) had started; end set to its start",
 				fmtGap(gap), w.a.ActivityCode)
-			p.end = tp(*w.start)
+			p.end = new(*w.start)
 		}
 	})
 
@@ -217,7 +217,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		if w.ran() && t != nil && t.Sub(*w.start) >= 3*time.Minute && t.Before(*w.end) {
 			w.note("timer", "timer started at %s, but the advance was recorded at %s; start moved to the timer",
 				clock(t), clock(w.start))
-			w.start = tp(*t)
+			w.start = new(*t)
 		}
 	}
 
@@ -241,7 +241,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		}
 		w.note("early_advance", "started %d min before its slot, the moment %s ended (advanced early to show it as next); start set to %s",
 			mins(early), p.a.ActivityCode, from)
-		w.start = tp(to)
+		w.start = new(to)
 	})
 
 	var breaks []*cw
@@ -273,7 +273,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 					w.low = true
 				}
 				w.note("over_break", "left running through %s (ended %s); end set to %s", b.a.Name, clock(w.end), from)
-				w.end = tp(to)
+				w.end = new(to)
 			} else {
 				to, from := w.end.Add(-w.planned()), "end − planned duration"
 				if ref != nil {
@@ -282,7 +282,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 					w.low = true
 				}
 				w.note("over_break", "started before %s (at %s); start set to %s", b.a.Name, clock(w.start), from)
-				w.start = tp(to)
+				w.start = new(to)
 			}
 			break
 		}
@@ -300,7 +300,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		args := []any{p.a.ActivityCode, mins(p.dur()), mins(p.planned()), w.a.ActivityCode, fmtGap(w.dur()), clock(&lo), clock(&hi), clock(&cut)}
 		p.note("late_click", msg, args...)
 		w.note("late_click", msg, args...)
-		p.end, w.start = tp(cut), tp(cut)
+		p.end, w.start = new(cut), new(cut)
 	})
 
 	// 6. Still only seconds long: take the parallel stage's start, else
@@ -318,7 +318,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		}
 		w.note("clicked_through", "lasted only %s (clicked through); start set to %s", fmtGap(w.dur()), from)
 		w.low = true
-		w.start = tp(to)
+		w.start = new(to)
 	}
 
 	// 7. A round's last group ran far over while its others didn't: the
@@ -398,7 +398,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		for _, w := range gs[:n-1] {
 			others = append(others, over(w))
 		}
-		sort.Slice(others, func(i, j int) bool { return others[i] < others[j] })
+		slices.Sort(others)
 		typical := max(others[len(others)/2], 0)
 		lastOver := over(last)
 		if !contiguous || lastOver < 15*time.Minute || lastOver < 3*typical {
@@ -471,7 +471,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 					g[n-1].a.ActivityCode, mins(over(g[n-1])), mins(typical), clock(&bounds[0]), clock(&bounds[n]), how, also)
 			}
 			for i, w := range g {
-				w.start, w.end = tp(bounds[i]), tp(bounds[i+1])
+				w.start, w.end = new(bounds[i]), new(bounds[i+1])
 				w.low, w.batch = true, batch
 			}
 			smoothed[gk] = true
@@ -506,19 +506,21 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 					continue slots
 				}
 			}
-			starts := ""
+			var starts strings.Builder
 			for i, a := range sl.Acts {
 				if i > 0 {
-					starts += ", "
+					starts.WriteString(", ")
 				}
-				starts += a.RoomName + " " + clock(a.ActualStart)
+				starts.WriteString(a.RoomName)
+				starts.WriteString(" ")
+				starts.WriteString(clock(a.ActualStart))
 			}
 			batch := fmt.Sprintf("slot:%s:%d", sl.RoundCode, sl.ScheduledStart.Unix())
 			for _, a := range sl.Acts {
 				w := byAct[a.ID]
 				w.note("desync", "parallel groups started %s apart (%s): a split round's groups must start together. "+
 					"If a stage clicked late, adjust its start; if it really happened, mark resolved with a note for the delegate report",
-					fmtGap(sl.Spread), starts)
+					fmtGap(sl.Spread), starts.String())
 				review[w], w.batch = true, batch
 			}
 		}
@@ -571,7 +573,7 @@ func CleanupSuggestions(ctx context.Context, s store.Store, compID string) (*Cle
 		if w.origStart != nil || w.origEnd != nil {
 			continue // already recorded by hand
 		}
-		w.start, w.end = tp(f.Start), tp(f.End)
+		w.start, w.end = new(f.Start), new(f.End)
 		w.note("break", "never clicked; timed from the gap between rounds on %s: %s–%s, %d min (planned %d)",
 			f.RoomName, clock(w.start), clock(w.end), mins(f.End.Sub(f.Start)), mins(w.planned()))
 	}

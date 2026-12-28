@@ -843,7 +843,7 @@ func TestSNReconcileEditsThenFinish(t *testing.T) {
 
 type times struct{ start, end *time.Time }
 
-func doneTimes(t *testing.T, s *fakeStore) map[int64]times {
+func doneTimes(_ *testing.T, s *fakeStore) map[int64]times {
 	all, _ := s.AllActivities(context.Background(), snID)
 	out := map[int64]times{}
 	for _, a := range all {
@@ -921,7 +921,7 @@ func TestSNRandomOperators(t *testing.T) {
 		s := snSeeded(t)
 		c := useClock(t, mustTime(t, "2026-10-16T06:00:00Z"))
 		var trail []string
-		for i := 0; i < clicks; i++ {
+		for i := range clicks {
 			randomClick(t, rng, s, c, seed, i, &trail)
 			withTrail(t, seed, trail, func() {
 				checkState(t, s, snID)
@@ -933,7 +933,7 @@ func TestSNRandomOperators(t *testing.T) {
 	}
 }
 
-func simSessions(t *testing.T, def int) (sessions, clicks int) {
+func simSessions(_ *testing.T, def int) (sessions, clicks int) {
 	sessions, clicks = def, 400
 	if testing.Short() {
 		sessions = 5
@@ -960,8 +960,10 @@ func withTrail(t *testing.T, seed int, trail []string, check func()) {
 	check()
 }
 
-var randomClickOK = []error{ErrNoNextActivity, ErrNoCurrentActivity, ErrNothingToRevert, ErrStaleView,
-	ErrCannotAdjust, ErrNoTimerToResume, ErrDayAlreadyEnded, ErrDayNotEnded, ErrNoDayMarks}
+var randomClickOK = []error{
+	ErrNoNextActivity, ErrNoCurrentActivity, ErrNothingToRevert, ErrStaleView,
+	ErrCannotAdjust, ErrNoTimerToResume, ErrDayAlreadyEnded, ErrDayNotEnded, ErrNoDayMarks,
+}
 
 // randomClick moves the clock on and presses one random button on one
 // random room, sometimes from a device whose view is stale.

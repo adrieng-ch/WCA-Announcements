@@ -75,7 +75,7 @@ func desyncSlots(rows []store.Activity) []parallelSlot {
 	return out
 }
 
-// ParallelStartedDTO: other stages already started the group this room is
+// ParallelStartedDTO : other stages already started the group this room is
 // about to start (its next pending round activity) -- the console warns
 // before the click that would make the starts non-simultaneous.
 type ParallelStartedDTO struct {
