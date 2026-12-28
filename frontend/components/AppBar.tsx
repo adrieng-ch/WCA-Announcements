@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getCompetitionSession } from "@/lib/api";
 import type { CompetitionSession } from "@/lib/types";
+import Image from "next/image";
 
 // The one header every competition page shares (not the TV display, which is
 // full-screen): where you are, the way to the other pages, who you're signed
@@ -92,18 +93,17 @@ function Account({ session }: { session: CompetitionSession | null }) {
   if (!session?.wca_configured) return null; // open dev/LAN mode: no accounts
   if (!session.logged_in)
     return (
-      <a
+      <Link
         href="/login"
         className="rounded-md bg-blue-600 px-2.5 py-1 text-sm font-semibold text-white"
       >
         Log in
-      </a>
+      </Link>
     );
   return (
     <span className="flex items-center gap-2 text-sm">
-      {/* eslint-disable-next-line @next/next/no-img-element -- one small remote WCA avatar */}
       {session.user?.avatar && (
-        <img
+        <Image
           src={session.user.avatar}
           alt=""
           className="h-6 w-6 rounded-full"
@@ -118,9 +118,9 @@ function Account({ session }: { session: CompetitionSession | null }) {
           read-only
         </span>
       )}
-      <a href="/logout" className="text-neutral-500 hover:underline">
+      <Link href="/logout" className="text-neutral-500 hover:underline">
         Sign out
-      </a>
+      </Link>
     </span>
   );
 }

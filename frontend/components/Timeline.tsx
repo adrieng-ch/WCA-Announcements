@@ -424,7 +424,7 @@ function DayChart({
                 className="absolute inset-y-0 border-l-2 border-blue-600 print:hidden"
                 style={{ left: pct(now) }}
               >
-                <span className="absolute -top-[18px] -translate-x-1/2 rounded bg-blue-600 px-1 text-[10px] font-semibold leading-4 text-white">
+                <span className="absolute -top-4.5 -translate-x-1/2 rounded bg-blue-600 px-1 text-[10px] font-semibold leading-4 text-white">
                   now
                 </span>
               </span>
@@ -471,7 +471,7 @@ function BlockBars({
       <button
         onClick={onClick}
         title={title}
-        className={`absolute top-1.5 h-4 overflow-hidden rounded-sm border px-1 text-left text-[10px] leading-[14px] whitespace-nowrap ${
+        className={`absolute top-1.5 h-4 overflow-hidden rounded-sm border px-1 text-left text-[10px] leading-3.5 whitespace-nowrap ${
           b.brk
             ? "tl-hatch border-slate-300 text-neutral-500 dark:border-slate-600"
             : "border-neutral-400 bg-neutral-50 text-neutral-600 dark:border-neutral-500 dark:bg-neutral-800 dark:text-neutral-300"
@@ -484,7 +484,7 @@ function BlockBars({
         <button
           onClick={onClick}
           title={title}
-          className={`absolute top-7 h-5.5 overflow-hidden rounded-sm px-1 text-left text-[10.5px] leading-[22px] font-semibold whitespace-nowrap ${tone(b)} ${
+          className={`absolute top-7 h-5.5 overflow-hidden rounded-sm px-1 text-left text-[10.5px] leading-5.5 font-semibold whitespace-nowrap ${tone(b)} ${
             b.derived ? "opacity-60" : ""
           } ${b.running ? "tl-running" : ""} ${ring}`}
           style={{

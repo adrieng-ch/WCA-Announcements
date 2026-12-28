@@ -16,6 +16,7 @@ export function useCountdown(startedAt: string | null, durationMin: number) {
     // `now` may be stale by however long the page was already open before
     // the timer started (it's only seeded once, at mount) -- resync
     // immediately instead of waiting a full second for the first tick.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- deliberate one-off resync
     setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);

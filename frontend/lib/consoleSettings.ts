@@ -56,6 +56,7 @@ export function useConsoleSettings(
   useEffect(() => {
     const general = read<Partial<ConsoleSettings>>(GENERAL) ?? {};
     const stages = read<number[]>(stagesKey(compId));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- storage only exists after hydration
     setS({
       large: !!general.large,
       sound: !!general.sound,

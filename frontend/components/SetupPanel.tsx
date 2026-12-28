@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ApiError,
   getSession,
@@ -12,6 +12,7 @@ import {
   setupCompetition,
 } from "@/lib/api";
 import type { Competition, LocalCompetition, Session } from "@/lib/types";
+import Image from "next/image";
 
 export function SetupPanel() {
   const params = useSearchParams();
@@ -26,7 +27,20 @@ export function SetupPanel() {
   const [note, setNote] = useState<{
     text: React.ReactNode;
     kind: "ok" | "err" | "";
-  }>({ text: "", kind: "" });
+  }>(() => {
+    // ?err= comes from the OAuth callback redirect, a full page load
+    const err = params.get("err");
+    if (!err) return { text: "", kind: "" };
+    return {
+      kind: "err",
+      text:
+        err === "not_configured"
+          ? "WCA login is not configured."
+          : err === "bad_state"
+            ? "Login session expired: try again."
+            : `Login failed: ${err}`,
+    };
+  });
   const [busy, setBusy] = useState<string | null>(null);
 
   const loadLocal = useCallback(() => {
@@ -53,19 +67,7 @@ export function SetupPanel() {
         }),
       );
     }
-    const err = params.get("err");
-    if (err) {
-      setNote({
-        kind: "err",
-        text:
-          err === "not_configured"
-            ? "WCA login is not configured."
-            : err === "bad_state"
-              ? "Login session expired: try again."
-              : `Login failed: ${err}`,
-      });
-    }
-  }, [session, params]);
+  }, [session]);
 
   const load = useCallback(
     async (id: string, force = false) => {
@@ -100,7 +102,7 @@ export function SetupPanel() {
               A competition is already in progress: loading a new one wipes its
               state and the report.{" "}
               <button
-                onClick={() => void loadRef.current(id, true)}
+                onClick={() => void load(id, true)}
                 className="rounded bg-red-600 px-2 py-0.5 text-xs font-semibold text-white"
               >
                 Replace anyway
@@ -118,8 +120,6 @@ export function SetupPanel() {
     },
     [loadLocal],
   );
-  const loadRef = useRef(load);
-  loadRef.current = load;
 
   const doSearch = useCallback(async () => {
     const q = query.trim();
@@ -186,9 +186,8 @@ export function SetupPanel() {
         </details>
       ) : session.logged_in ? (
         <div className="flex items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element -- one small remote WCA avatar, not worth next/image domain config */}
           {session.user?.avatar && (
-            <img
+            <Image
               src={session.user.avatar}
               alt=""
               className="h-10 w-10 rounded-full"
@@ -200,18 +199,18 @@ export function SetupPanel() {
               <span className="text-neutral-500">{session.user.wca_id}</span>
             )}
             <br />
-            <a href="/logout" className="text-sm text-neutral-500 underline">
+            <Link href="/logout" className="text-sm text-neutral-500 underline">
               Sign out
-            </a>
+            </Link>
           </span>
         </div>
       ) : (
-        <a
+        <Link
           href="/login"
           className="inline-block rounded-lg bg-blue-600 px-4 py-2.5 font-semibold text-white"
         >
           Log in with WCA
-        </a>
+        </Link>
       )}
     </Section>
   );

@@ -92,13 +92,11 @@ export function CleanupPanel({
   const [busy, setBusy] = useState<Busy>(null);
   const [err, setErr] = useState("");
 
-  const load = useCallback(async () => {
-    try {
-      setData(await getCleanup(compId));
-    } catch (e) {
-      setErr(String(e));
-    }
-  }, [compId]);
+  const load = useCallback(
+    () =>
+      getCleanup(compId).then(setData, (e) => setErr(String(e))),
+    [compId],
+  );
 
   useEffect(() => {
     void load();
@@ -352,7 +350,7 @@ export function CleanupPanel({
           // screens down; a readable width that scrolls sideways on phones
           // rather than squeezing every column
           <div className="max-h-[60vh] overflow-auto">
-            <table className="w-full min-w-[52rem] border-collapse text-[13px]">
+            <table className="w-full min-w-208 border-collapse text-[13px]">
               <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-white dark:[&_th]:bg-neutral-900">
                 <tr className="border-b border-neutral-200 text-[11px] uppercase tracking-wide text-neutral-400 dark:border-neutral-800">
                   <th className="px-2 py-1.5 text-left font-semibold">When</th>

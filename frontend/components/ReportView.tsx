@@ -55,14 +55,17 @@ export function ReportView({ compId }: { compId: string }) {
   const [view, setView] = useState<View>("rounds");
   const [layout, setLayout] = useState<"table" | "timeline">("table");
 
-  const load = useCallback(async () => {
-    try {
-      setRep(await getReport(compId));
-      setRev((r) => r + 1);
-    } catch (e) {
-      setErr(String(e));
-    }
-  }, [compId]);
+  const load = useCallback(
+    () =>
+      getReport(compId).then(
+        (rep) => {
+          setRep(rep);
+          setRev((r) => r + 1);
+        },
+        (e) => setErr(String(e)),
+      ),
+    [compId],
+  );
 
   useEffect(() => {
     void load();

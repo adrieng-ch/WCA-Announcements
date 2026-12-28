@@ -88,13 +88,14 @@ const Card = function Card({
   const armTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(armTimer.current), []);
 
+  const cur = r.current;
   const saveStart = useCallback(async () => {
-    if (!r.current || editStart == null) return;
+    if (!cur || editStart == null) return;
     setErr("");
     try {
       await adjustTimes(
         compId,
-        r.current.activity_id,
+        cur.activity_id,
         fromDatetimeLocal(editStart),
         null,
       );
@@ -102,7 +103,7 @@ const Card = function Card({
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     }
-  }, [compId, r, editStart]);
+  }, [compId, cur, editStart]);
 
   const saveDayMark = useCallback(async () => {
     if (editDayMark == null) return;
@@ -179,7 +180,7 @@ const Card = function Card({
         setPending(null);
       }
     },
-    [compId, r.room_id, expected, settings?.sound],
+    [compId, r.room_id, expected, settings],
   );
 
   const revertClick = () => {
@@ -963,12 +964,12 @@ export function AdminConsole({ compId }: { compId: string }) {
             Sign in with your WCA account to advance rounds or change the
             competition.
           </span>
-          <a
+          <Link
             href="/login"
             className="shrink-0 rounded-md bg-amber-600 px-3 py-1 font-semibold text-white"
           >
             Log in with WCA
-          </a>
+          </Link>
         </div>
       )}
 
@@ -977,9 +978,9 @@ export function AdminConsole({ compId }: { compId: string }) {
           Signed in as <b>{session?.user?.name}</b>, not listed as a delegate of{" "}
           {state?.competition_id ?? "this competition"}. The controls are
           read-only.{" "}
-          <a href="/logout" className="underline">
+          <Link href="/logout" className="underline">
             Sign out
-          </a>
+          </Link>
         </div>
       )}
 

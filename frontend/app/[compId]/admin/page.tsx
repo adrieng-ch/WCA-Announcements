@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { AdminConsole } from "@/components/AdminConsole";
 import type { CompetitionSession } from "@/lib/types";
+import Link from "next/link";
 
 const API_URL = process.env.API_URL ?? "http://localhost:8080";
 
@@ -29,12 +30,12 @@ export default async function AdminPage({
       <div className="p-8 text-sm text-neutral-600 dark:text-neutral-400">
         Signed in as <b>{session.user?.name}</b>. You are not listed as a
         delegate of {compId}.{" "}
-        <a
+        <Link
           href="/logout"
           className="text-blue-600 underline dark:text-blue-400"
         >
           Sign out
-        </a>
+        </Link>
       </div>
     );
   }
